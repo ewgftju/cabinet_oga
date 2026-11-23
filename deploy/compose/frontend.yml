@@ -1,0 +1,14 @@
+# Nginx с собранным фронтендом. Проксирует /api/, /admin/ и /static/ на бэкенд.
+# Standalone:  docker compose -f deploy/compose/frontend.yml --env-file /etc/saq/oga.env up -d --build
+
+services:
+  frontend:
+    build:
+      context: ../../frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_BIND_ADDRESS:-0.0.0.0}:${FRONTEND_HTTP_PORT:-8090}:80"
+    environment:
+      BACKEND_UPSTREAM: ${BACKEND_UPSTREAM:-backend:8000}
+      SAQ_PROXY_PROTO: ${SAQ_PROXY_PROTO:-http}
+      CLIENT_MAX_BODY_SIZE: ${CLIENT_MAX_BODY_SIZE:-30m}

@@ -1,0 +1,4 @@
+# Скрипты запускаются в Linux-контейнерах и на сервере — всегда LF, даже при checkout на Windows
+*.sh text eol=lf
+*.xz binary
+*.whl binary

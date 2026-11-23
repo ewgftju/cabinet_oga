@@ -1,0 +1,14 @@
+Django==5.2.6
+djangorestframework==3.16.0
+django-environ==0.12.0
+django-storages[s3]==1.14.6
+drf-spectacular==0.28.0
+psycopg[binary]==3.2.9
+PyJWT[crypto]==2.10.1
+httpx==0.28.1
+# saq-platform (служебные токены SAQ ID) использует requests
+requests==2.32.4
+gunicorn==23.0.0
+whitenoise==6.9.0
+# saq-platform не публикуется: ставится wheel из backend/vendor/
+# (Dockerfile; локально — pip install backend/vendor/saq_platform-0.1.0-py3-none-any.whl)

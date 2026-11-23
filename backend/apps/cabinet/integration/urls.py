@@ -1,0 +1,11 @@
+from django.urls import path
+
+from .views import AttachmentView, CasesView, DeliveriesView, EventsView, ReviewView
+
+urlpatterns = [
+    path("deliveries", DeliveriesView.as_view(), name="integration-deliveries"),
+    path("cases", CasesView.as_view(), name="integration-cases"),
+    path("events", EventsView.as_view(), name="integration-events"),
+    path("replies/<uuid:pk>/review", ReviewView.as_view(), name="integration-review"),
+    path("attachments/<uuid:pk>", AttachmentView.as_view(), name="integration-attachment"),
+]

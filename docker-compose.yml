@@ -1,0 +1,15 @@
+# Полный стек Кабинета ОГА на одной машине (вход — SAQ ID из saq-platform/infra).
+# Собирает независимые compose-файлы из deploy/compose/ в один проект с общей сетью.
+#
+#   cp deploy/.env.example deploy/.env      # заполнить пароли и адреса
+#   docker network create saq-net           # если сеть платформы SAQ ещё не создана
+#   docker compose --env-file deploy/.env up --build -d
+#
+# Каждый файл из deploy/compose/ можно запускать отдельно на своём хосте, см. deploy/README.md.
+
+include:
+  - path: deploy/compose/db.yml
+  - path: deploy/compose/storage.yml
+  - path: deploy/compose/backend.yml
+  - path: deploy/compose/frontend.yml
+  - path: deploy/compose/backup.yml

@@ -63,6 +63,7 @@ export function eligibleDirections(profile) {
 }
 
 export function documentTitle(source, kind) {
+  if (source === "sva" && kind === "decision") return "Решение";
   const kinds = source === "prof" ? profKinds : auditKinds;
   return Object.hasOwn(kinds, kind) ? kinds[kind] : undefined;
 }

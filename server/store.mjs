@@ -12,6 +12,9 @@ import {
   localDay
 } from "../web/catalog.js";
 
+import { isExecutionKind } from "../web/execution.js";
+import { createExecutionTables, pointRecords, submitBundle } from "./execution.mjs";
+
 export class Problem extends Error {
   constructor(status, message) {
     super(message);
@@ -94,6 +97,7 @@ export class Registry {
         seq INTEGER PRIMARY KEY, source TEXT NOT NULL, payload TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS events_source ON events(source,seq);
     `);
+    createExecutionTables(this.db);
   }
 
   transaction(action) {
@@ -160,8 +164,7 @@ export class Registry {
         deadline: p.deadline
       };
     });
-    requireValue(new Set(points.map(p => p.id)).size === points.length && (!points.length || (source ===
-      "prof" && d.kind === "prescription")), "Недопустимые пункты предписания.");
+    requireValue(new Set(points.map(p => p.id)).size === points.length && (!points.length || isExecutionKind(source, d.kind)), "Недопустимые пункты предписания.");
     const pdf = decodeBytes(d.pdfBase64, 20 * 1024 * 1024);
     requireValue(pdf.toString("ascii", 0, 5) === "%PDF-" && pdf.subarray(-1024).includes("%%EOF"),
       "Требуется печатная форма в PDF.");
@@ -206,7 +209,8 @@ export class Registry {
     });
   }
 
-  list(owner) {
+  list(owner, actorId = "") {
+    const work = pointRecords(this.db, owner, actorId);
     const cases = this.db.prepare("SELECT * FROM inspections WHERE owner=?").all(owner);
     const documents = this.db.prepare(`SELECT d.id,d.case_id,d.source_id,d.version,d.meta,r.actor,r.at
       FROM documents d JOIN inspections c ON c.id=d.case_id LEFT JOIN receipts r ON r.document_id=d.id
@@ -231,7 +235,9 @@ export class Registry {
           actor: d.actor,
           at: d.at
         } : null,
-        responses: replyMap.get(d.id) || [],
+        responses: [...(replyMap.get(d.id) || []), ...(work.entries.get(d.id) || []).filter(e => !e.decision)],
+        decisions: (work.entries.get(d.id) || []).filter(e => e.decision),
+        drafts: work.drafts.get(d.id) || [],
       }))
     }));
   }
@@ -293,37 +299,17 @@ export class Registry {
       );
     const blob = decodeBytes(input.fileBase64, 8 * 1024 * 1024);
     const hash = fileHash(blob);
-    return this.transaction(() => {
-      const prior = this.db.prepare(
-        "SELECT * FROM replies WHERE document_id=? AND actor_id=? AND request_id=?").get(id, actor.id,
-        input.requestId);
-      if (prior) {
-        if (prior.hash !== hash || prior.point_id !== input.pointId || prior.completed !== input
-          .completed || prior.filename !== input.filename || prior.measures !== input.measures.trim())
-          throw new Problem(409, "Ответ с таким идентификатором уже зарегистрирован.");
-        return {
-          id: prior.id
-        };
-      }
-      const replyId = randomUUID();
-      const at = new Date().toISOString();
-      this.db.prepare("INSERT INTO replies VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").run(replyId, id, input
-        .requestId, actor.id, actor.name, at, input.pointId, input.measures.trim(), input.completed,
-        input.filename, blob, hash);
-      this.publish(entry, "execution-response", {
-        id: replyId,
-        at,
-        actor: actor.name,
-        actorId: actor.id,
-        pointId: input.pointId,
-        measures: input.measures.trim(),
-        completed: input.completed,
-        filename: input.filename
-      });
-      return {
-        id: replyId
-      };
-    });
+    const prior = this.db.prepare("SELECT * FROM replies WHERE document_id=? AND actor_id=? AND request_id=?").get(id, actor.id, input.requestId);
+    if (prior) {
+      if (prior.hash !== hash || prior.point_id !== input.pointId || prior.completed !== input.completed ||
+        prior.filename !== input.filename || prior.measures !== input.measures.trim())
+        throw new Problem(409, "Ответ с таким идентификатором уже зарегистрирован.");
+      return {id: prior.id};
+    }
+    return submitBundle(this, owner, id, actor, { requestId: input.requestId, items: [{
+      pointId: input.pointId, expected: null, result: "full", remaining: "", measures: input.measures,
+      completed: input.completed, files: [{filename: input.filename, fileBase64: input.fileBase64}]
+    }] }, true);
   }
 
   attachment(id, who, sourceAccess = false) {
@@ -331,8 +317,11 @@ export class Registry {
     const res = this.db.prepare(
       `SELECT r.filename,r.file FROM replies r JOIN documents d ON d.id=r.document_id JOIN inspections c ON c.id=d.case_id WHERE r.id=? AND ${scope}=?`
       ).get(id, who);
-    if (!res) throw missing();
-    return res;
+    if (res) return res;
+    const file = this.db.prepare(`SELECT f.filename,f.file FROM point_files f JOIN point_entries e ON e.id=f.entry_id
+      JOIN documents d ON d.id=e.document_id JOIN inspections c ON c.id=d.case_id WHERE f.id=? AND ${scope}=?`).get(id, who);
+    if (!file) throw missing();
+    return file;
   }
 
   events(source, after) {

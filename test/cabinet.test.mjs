@@ -341,3 +341,70 @@ test("границы демонстрационных профилей и авт
     }
   }
 });
+
+test("пакет по действующей редакции, история решений, доработка и снятие с контроля", async () => {
+  const delivery = packet("execution-flow", state.id, "prescription");
+  delivery.document.points = ["1", "2"].map(id => ({id, text: "Требование " + id, deadline: "2026-12-10"}));
+  const {documentId} = await (await send("vga", delivery)).json();
+  const endpoint = "/api/documents/" + documentId;
+  const token = auth("alice");
+  const file = {filename: "акт.txt", fileBase64: Buffer.from("Акт сверки").toString("base64")};
+  const first = {pointId: "1", expected: null, measures: "Сверка выполнена", completed: "2025-01-02",
+    result: "partial", remaining: "Получить подпись", files: [file, {...file, filename: "реестр.txt"}]};
+  const second = {...first, pointId: "2", result: "full", remaining: ""};
+  const batch = (requestId, items) => call(endpoint + "/submissions", token, "POST", {requestId, items});
+  const sourcePath = "/api/sources/vga/execution-decisions";
+  const decide = (input, key = keys.vga) => call(sourcePath, key, "POST", {
+    caseId: delivery.case.id, documentId: delivery.document.id, version: 1, recipient: state.id,
+    pointId: "1", actor: "Проверяющий", comment: "Решение по материалам", ...input
+  });
+  const current = async () => {
+    const cabinet = await (await call("/api/cabinet", token)).json();
+    return cabinet.cases.flatMap(c => c.documents).find(d => d.id === documentId);
+  };
+
+  assert.equal((await batch("before-ack", [first])).status, 409);
+  await call(endpoint + "/acknowledge", token, "POST", {});
+  assert.equal((await call(endpoint + "/drafts", token, "POST", first)).status, 200);
+  assert.deepEqual(await (await call(endpoint + "/drafts?point=1", token)).json(), first);
+  assert.equal((await call(endpoint + "/drafts?point=1", auth("bob"))).status, 404);
+  assert.equal((await batch("bad", [first, {...second, pointId: "missing"}])).status, 400);
+  assert.equal((await current()).responses.length, 0);
+  assert.equal((await current()).drafts.length, 1);
+
+  const submitted = await (await batch("both", [first, second])).json();
+  assert.equal(submitted.ids.length, 2);
+  assert.deepEqual(await (await batch("both", [first, second])).json(), submitted);
+  assert.equal((await current()).drafts.length, 0);
+  const posted = await current();
+  assert.equal(posted.responses.length, 2);
+  assert.equal(posted.responses[0].bundleId, posted.responses[1].bundleId);
+  const attachment = posted.responses[0].files[1].id;
+  assert.equal(await (await call("/api/sources/vga/attachments/" + attachment, keys.vga)).text(), "Акт сверки");
+  assert.equal((await call("/api/sources/sva/attachments/" + attachment, keys.sva)).status, 404);
+
+  assert.equal((await decide({decision: "clarify", expected: submitted.ids[0], requestId: "no-role"}, token)).status, 401);
+  assert.equal((await decide({decision: "clarify", expected: null, requestId: "stale"})).status, 409);
+  const clarification = {decision: "clarify", expected: submitted.ids[0], requestId: "clarify"};
+  const note = await (await decide(clarification)).json();
+  assert.equal((await (await decide(clarification)).json()).id, note.id);
+  const supplement = {...first, expected: note.id, result: "full", remaining: ""};
+  const replies = await Promise.all(["extra-a","extra-b"].map(id => batch(id, [supplement])));
+  assert.deepEqual(replies.map(r => r.status).sort(), [200, 409]);
+  const extra = await replies.find(r => r.ok).json();
+  assert.equal((await decide({decision: "accept", expected: extra.id, requestId: "accept"})).status, 200);
+  assert.equal((await batch("closed", [supplement])).status, 409);
+  const extension = await (await decide({decision: "extend", pointId: "2", expected: submitted.ids[1],
+    newDeadline: "2027-01-01", requestId: "extend"})).json();
+  assert.equal(extension.previousDeadline, "2026-12-10");
+  assert.equal((await decide({pointId: "2", decision: "exclude", expected: extension.id, requestId: "exclude"})).status, 200);
+  assert.equal((await current()).decisions.length, 4);
+
+  const updated = structuredClone(delivery);
+  updated.document.version = 2;
+  const v2 = await (await send("vga", updated)).json();
+  assert.notEqual(v2.documentId, documentId);
+  assert.equal((await decide({decision:"extend", pointId:"2", expected:extension.id, requestId:"obsolete",
+    newDeadline:"2027-02-02"})).status, 409);
+  assert.equal((await current()).responses.length, 3);
+});

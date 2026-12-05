@@ -102,6 +102,8 @@ function inspection(ownerIndex, source, year, seq, title, start, end, status, ki
 }
 
 export const cases = [
+  inspection(0, "vga", 2026, 48, "Аудит учёта и сохранности имущества", "2026-11-02", "2026-12-01",
+    "execution", ["report", "prescription"]),
   inspection(0, "vga", 2026, 42, "Аудит использования бюджетных средств", "2026-10-26", "2026-11-20",
     "active", ["instruction", "request", "additional"], ["additional"], true),
   inspection(0, "sva", 2026, 17, "Аудит государственных закупок", "2026-08-03", "2026-08-21", "execution",
@@ -118,6 +120,23 @@ export const cases = [
   inspection(1, "vga", 2025, 19, "Аудит использования государственных активов", "2025-05-05", "2025-05-23",
     "closed", kindsAudit),
 ];
+cases[0].demoExecution = true;
+const example = cases[0].documents.find(doc => doc.kind === "prescription");
+example.points = [
+  {id: "1", text: "Утвердить регламент учёта имущества и представить копию приказа.", deadline: "2026-12-10"},
+  {id: "2", text: "Сверить инвентарные карточки с реестром основных средств и представить акт сверки.", deadline: "2026-12-15"},
+  {id: "3", text: "Провести инвентаризацию складских остатков и представить подписанную ведомость.", deadline: "2026-12-18"}
+];
+for (const c of cases.filter(c => c.source === "sva" && c.status === "execution")) {
+  c.documents.push({
+    id: c.id + "-decision-v1", sourceId: "decision", kind: "decision", version: 1,
+    number: c.number + "/Р", sentAt: c.end + "T07:00:00.000Z", receipt: null, responses: [],
+    points: [
+      {id: "1", text: "Проверить комплектность документов по договорам и представить результаты сверки.", deadline: dayAt(c.end, 35)},
+      {id: "2", text: "Закрепить порядок приёмки по договорам и представить утверждённый порядок.", deadline: dayAt(c.end, 45)}
+    ]
+  });
+}
 const profTopics = {
   "АО": "Проверка деятельности аудиторской организации",
   "ПАО": "Контроль деятельности профессиональной аудиторской организации",

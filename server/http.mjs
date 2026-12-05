@@ -20,6 +20,9 @@ import {
   Problem
 } from "./store.mjs";
 
+import { getDraft, receiveDecision, saveDraft, submitBundle } from "./execution.mjs";
+import { ExecutionError } from "../web/execution.js";
+
 const mime = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -157,6 +160,8 @@ export function handler({
         const [api, id, action, extra] = resource;
         if (api === "sources" && Object.hasOwn(directions, id)) {
           sourceAuth(req, config, id);
+          if (action === "execution-decisions" && !extra && req.method === "POST")
+            return json(res, 200, receiveDecision(registry, id, await body(req)));
           if (action === "events" && !extra && req.method === "GET") return json(res, 200, registry
             .events(id, Number(url.searchParams.get("after") || 0)));
           if (action === "attachments" && extra && req.method === "GET") {
@@ -183,7 +188,7 @@ export function handler({
             ...profile,
             actor: actor.name
           },
-          cases: registry.list(profile.id)
+          cases: registry.list(profile.id, actor.id)
         });
         if (api === "documents" && id && !extra) {
           if (action === "pdf" && req.method === "GET") return sendFile(res, registry.pdf(profile.id, id),
@@ -192,6 +197,12 @@ export function handler({
             await body(req);
             return json(res, 200, registry.acknowledge(profile.id, id, actor));
           }
+          if (action === "submissions" && req.method === "POST")
+            return json(res, 200, submitBundle(registry, profile.id, id, actor, await body(req)));
+          if (action === "drafts" && req.method === "GET")
+            return json(res, 200, getDraft(registry, profile.id, id, actor.id, url.searchParams.get("point")));
+          if (action === "drafts" && req.method === "POST")
+            return json(res, 200, saveDraft(registry, profile.id, id, actor, await body(req)));
           if (action === "responses" && req.method === "POST") return json(res, 200, registry.reply(
             profile.id, id, actor, await body(req)));
         }
@@ -218,7 +229,7 @@ export function handler({
       });
       res.end(req.method === "HEAD" ? undefined : data);
     } catch (error) {
-      if (!(error instanceof Problem)) console.error(error.message);
+      if (!(error instanceof Problem || error instanceof ExecutionError)) console.error(error.message);
       json(res, error.status || 500, {
         error: error.status ? error.message : "Не удалось выполнить операцию."
       });

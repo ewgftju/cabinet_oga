@@ -66,6 +66,8 @@ def content(c, d, obj):
                        "Объекту рекомендовано уточнить порядок внутренней сверки документов и закрепить ответственных за соблюдение сроков регистрации."],
         "prescription": [f"По результатам мероприятия «{title}» объекту предписывается устранить установленные нарушения.",
                          "Сведения об исполнении представить с приложением подтверждающих материалов."],
+        "decision": [f"По результатам мероприятия «{title}» приняты следующие решения.",
+                     "Представить ответ о принятых мерах по каждому пункту решения."],
         "notice": [f"Уведомляем о проведении профилактического контроля с посещением субъекта {obj['name']}.",
                    f"Предмет контроля: {title}. Дата начала: {start}.", "Просим обеспечить доступ к документам и участие уполномоченного представителя."],
         "appointment-act": [f"Назначить профилактический контроль с посещением субъекта {obj['name']} в период {period}.",
@@ -87,14 +89,14 @@ def content(c, d, obj):
         body.append(para("3. Дополнительно представить ведомость сверки по договорам, указанным в реестре."))
     if kind == "checklist":
         body.append(grid([("1", "Наличие утверждённых внутренних регламентов по предмету контроля."), ("2", "Ведение реестра и наличие документов, подтверждающих представленные сведения.")], (13*mm,154*mm)))
-    if kind == "prescription":
+    if kind in ("prescription", "decision"):
         points = d["points"] or [{"id":"1","text":"Провести сверку и представить сведения о принятых мерах.","deadline":(datetime.fromisoformat(c["end"])+timedelta(days=30)).date().isoformat()}]
         body.append(grid([("Пункт "+p["id"], p["text"]+" Срок: "+dt(p["deadline"])+".") for p in points]))
     return body
 
 def render(c,d):
     obj = profiles[c["owner"]]
-    name = (data["profKinds"] if c["source"] == "prof" else data["auditKinds"])[d["kind"]]
+    name = "Решение" if d["kind"] == "decision" else (data["profKinds"] if c["source"] == "prof" else data["auditKinds"])[d["kind"]]
     output = io.BytesIO()
     doc = SimpleDocTemplate(output, pagesize=A4, leftMargin=22*mm, rightMargin=21*mm, topMargin=24*mm, bottomMargin=24*mm, title=name, author="SAQ — демонстрационный кабинет", invariant=1, pageCompression=0)
     story = [para(c["issuer"], "issuer"), Spacer(1,9*mm), para(name,"title"),

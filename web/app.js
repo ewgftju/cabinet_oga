@@ -1,4 +1,8 @@
 import * as client from "./client.js";
+import { escapeHtml as esc } from "./html.js";
+import { executionDocs, decisionLabels, pointState } from "./execution.js";
+import { actionCount, executionLink, executionWorkspace } from "./execution-view.js";
+import { bindExecution } from "./execution-forms.js";
 import {
   directions,
   sectors,
@@ -8,7 +12,6 @@ import {
   caseStatuses,
   dateText,
   stampText,
-  localDay,
   periodText,
   idLabel,
   pendingCount
@@ -18,13 +21,6 @@ import {
 } from "./icons.js";
 
 const $ = (selector) => document.querySelector(selector);
-const esc = (v = "") => String(v ?? "").replace(/[&<>"']/g, c => ({
-  "&": "&amp;",
-  "<": "&lt;",
-  ">": "&gt;",
-  '"': "&quot;",
-  "'": "&#39;"
-})[c]);
 const selected = (v, actual) => v === actual ? " selected" : "";
 const attrs = (k, v) => ' data-' + k + '="' + esc(v) + '"';
 const initials = name => name.trim().split(/\s+/).slice(0, 2).map(w => w[0]).join("");
@@ -41,22 +37,27 @@ let data, filters = baseFilters(),
   pdfUrl = null,
   modalToken = 0,
   notifyTimer, boardVersion = 0;
-let replyRequestId = null;
 const modal = $("#modal"),
   shell = $("#shell");
 
 function route() {
   const [path, query] = location.hash.replace(/^#\/?/, "").split("?");
-  const [section, id] = path.split("/");
+  const [section, id, tab] = path.split("/");
+  const params = new URLSearchParams(query);
   return {
     section: section || "checks",
     id,
-    inboxFilter: new URLSearchParams(query).get("filter")
+    tab, params, inboxFilter: params.get("filter")
   };
 }
 
 function findCase(id) {
   return data.cases.find(c => c.id === id);
+}
+
+function demoReview() {
+  const {section, tab, params} = route();
+  return client.isDemo && section === "checks" && tab === "execution" && params.get("role") === "reviewer";
 }
 
 function findDocument(id) {
@@ -119,6 +120,10 @@ function render() {
     inboxFilter
   } = route(), p = data.profile;
   const sub = pageTitle();
+  const {tab, params} = route();
+  const reviewing = demoReview();
+  const actor = reviewing ? "Аскар Нуров" : p.actor;
+  const messages = data.cases.flatMap(executionDocs).reduce((n, d) => n + (d.decisions?.length || 0), 0);
   document.title = sub + " · Кабинет ОГА · SAQ";
   shell.innerHTML = `
     <div class="workspace${mobileOpen?" mobile-open":""}">
@@ -137,11 +142,12 @@ function render() {
           <button type="button" class="iconbtn burger" aria-label="Меню" data-action="menu">${i("menu")}</button>
           <div class="crumb"><span>Кабинет ОГА</span>${i("next",12)}${id?'<a href="#/checks">Мои проверки</a>'+i("next",12):""}<strong>${esc(sub)}</strong></div>
           <div class="account-bar">${client.isDemo?'<button type="button" class="demo-switch" data-action="profiles" title="Сменить демообъект">Демообъект '+i("down",13)+'</button>':""}
-            <div class="account"><b class="avatar">${esc(initials(p.actor))}</b><span><strong>${esc(p.actor)}</strong><small>Представитель объекта</small></span></div>
+            ${messages && !reviewing ? '<a class="decision-bell" href="#/inbox?filter=decisions" aria-label="Решения по пунктам" title="Решения по пунктам">'+i("bell",17)+'<span>'+messages+'</span></a>' : ""}
+            <div class="account"><b class="avatar">${esc(initials(actor))}</b><span><strong>${esc(actor)}</strong><small>${reviewing ? "Проверяющий · демо" : "Представитель объекта"}</small></span></div>
           </div>
         </header>
         <main id="main-content" tabindex="-1">
-          ${section==="profile"?profilePage():section==="inbox"?inboxPage(inboxFilter):section==="checks"&&id?detailPage(findCase(id)):section==="checks"?registryPage():empty("Страница не найдена","Вернитесь в реестр проверок.",true)}
+          ${section==="profile"?profilePage():section==="inbox"?inboxPage(inboxFilter):section==="checks"&&id?detailPage(findCase(id),tab,params):section==="checks"?registryPage():empty("Страница не найдена","Вернитесь в реестр проверок.",true)}
         </main>
       </div>
     </div>`;
@@ -214,7 +220,7 @@ function rows() {
         year = c.start.slice(0, 4);
       const group = idx === 0 || filtered[idx - 1].start.slice(0, 4) !== year ?
         '<tr class="year-row"><th colspan="5">' + esc(year) + '</th></tr>' : "";
-      return group + `<tr data-case="${esc(c.id)}" class="case-row"><td><a class="case-name" href="#/checks/${esc(c.id)}">${esc(c.title)}</a><small class="case-sub"><span>${esc(c.number)}</span><span>${esc(periodText(c))}</span></small></td>
+      return group + `<tr data-case="${esc(c.id)}" class="case-row"><td><a class="case-name" href="#/checks/${esc(c.id)}">${esc(c.title)}</a><small class="case-sub"><span>${esc(c.number)}</span><span>${esc(periodText(c))}</span></small>${executionDocs(c).some(d => actionCount(c,d)) ? '<a class="work-shortcut" href="'+esc(executionLink(c))+'">'+i("reply",13)+' К исполнению · '+executionDocs(c).reduce((n,d)=>n+actionCount(c,d),0)+'</a>' : ""}</td>
         <td data-label="Направление">${tag(c.source)}</td><td data-label="Статус">${status(c.status)}</td>
         <td data-label="Документы"><span class="doc-count">${i("file",14)} ${c.documents.length}</span>
         ${pending?'<small class="pending-text">'+pending+' на ознакомление</small>':'<small class="read-text">Ознакомление подтверждено</small>'}</td>
@@ -231,18 +237,10 @@ function docLabel(c, d) {
   return documentTitle(c.source, d.kind) || d.kind;
 }
 
-function canRespond(c, d) {
-  return c.source === "prof" && d.kind === "prescription" && d.points.length > 0;
-}
-
-function nextUnansweredPoint(d) {
-  return d.points.find(point => !d.responses.some(reply => reply.pointId === point.id));
-}
-
 function docLine(c, d, showCase = false) {
   const title = docLabel(c, d);
   const version = c.documents.some(x => x.sourceId === d.sourceId && x.id !== d.id) || d.version > 1;
-  const replyAction = canRespond(c, d) ? `<button class="text-button reply-link" data-reply-doc="${esc(d.id)}">${i("reply", 14)}${nextUnansweredPoint(d) ? "Ответить по пунктам" : "Ответы по пунктам"}</button>` : "";
+  const replyAction = executionDocs(c).includes(d) ? `<a class="text-button reply-link" href="${esc(executionLink(c, d))}">${i("reply", 14)}Перейти к пунктам</a>` : "";
   return `<article class="doc-line"><span class="pdf-mark" aria-hidden="true">PDF</span><div class="doc-text">
     <button class="text-button doc-name" data-doc="${esc(d.id)}">${esc(title)}</button>
     <div class="minor"><span>№ ${esc(d.number)}</span><span>${dateText(d.sentAt)}</span>${version?'<span>Версия '+d.version+'</span>':""}</div>
@@ -260,10 +258,18 @@ function inboxPage(filter) {
     {key: "pending", label: "На ознакомление", docs: all.filter(({d}) => !d.receipt)},
     {key: "acknowledged", label: "Ознакомленные", docs: all.filter(({d}) => d.receipt)}
   ];
-  if (allDirections().includes("prof")) {
-    views.push({key: "reply", label: "Для ответа",
-      docs: all.filter(({c, d}) => canRespond(c, d) && nextUnansweredPoint(d))});
+  const actions = [], decisions = [];
+  for (const {c, d} of all.filter(({c, d}) => executionDocs(c).includes(d))) {
+    if (actionCount(c, d)) {
+      for (const p of d.points) if (pointState(d, p).needsAction) actions.push({c, d, p});
+    }
+    for (const event of d.decisions || []) {
+      const p = d.points.find(p => p.id === event.pointId);
+      if (p) decisions.push({c, d, p, event});
+    }
   }
+  decisions.sort((a, b) => b.event.at.localeCompare(a.event.at) || b.event.step - a.event.step);
+  views.push({key: "reply", label: "Для ответа", docs: actions}, {key: "decisions", label: "Решения по пунктам", docs: decisions});
   const current = views.find(view => view.key === filter) || views[0];
   const links = views.map(view => {
     const href = view.key === "all" ? "#/inbox" : "#/inbox?filter=" + view.key;
@@ -273,24 +279,35 @@ function inboxPage(filter) {
     empty("Входящих документов пока нет", "Здесь появятся документы, которые направят вашему объекту.");
   return `<div class="page-heading"><div><h1>Входящие документы</h1><p>Документы по всем проверкам вашего объекта</p></div></div>
     <section class="panel"><nav class="inbox-filters" aria-label="Фильтры входящих документов">${links}</nav>
-    ${current.docs.length ? current.docs.map(({c, d}) => docLine(c, d, true)).join("") : emptyList}</section>`;
+    ${current.docs.length ? current.docs.map(({c, d, p, event}) => {
+      if (!p) return docLine(c, d, true);
+      const state = pointState(d, p);
+      return `<article class="work-inbox"><span class="inbox-work-icon">${i(event ? "bell" : "reply",18)}</span><div>
+        <small>${esc(c.number)} · ${esc(docLabel(c,d))} № ${esc(d.number)}</small>
+        <a href="${esc(executionLink(c,d,{pointId:p.id}))}">Пункт ${esc(p.id)} · ${esc(p.text)}</a>
+        <p>${event ? esc(decisionLabels[event.decision])+" · "+esc(stampText(event.at))+" · "+esc(event.comment) : esc(state.clarification || ("Срок исполнения · "+dateText(state.deadline)))}</p></div></article>`;
+    }).join("") : emptyList}</section>`;
 }
 
 function kv(label, value) {
   return '<div><dt>' + label + '</dt><dd>' + esc(value) + '</dd></div>';
 }
 
-function detailPage(c) {
+function detailPage(c, tab, params) {
   if (!c) return empty("Проверка не найдена", "Откройте мероприятие из реестра вашего объекта.", true);
   const p = data.profile;
   const docs = [...c.documents].sort((a, b) => b.sentAt.localeCompare(a.sentAt) || b.version - a.version);
   const unread = pendingCount(c);
+  const onExecution = tab === "execution";
+  const tabs = executionDocs(c).length ? `<nav class="case-tabs" aria-label="Разделы проверки">
+    <a href="#/checks/${esc(c.id)}" ${!onExecution ? 'aria-current="page"' : ""}>Документы проверки</a>
+    <a href="${esc(executionLink(c))}" ${onExecution ? 'aria-current="page"' : ""}>Исполнение</a></nav>` : "";
   return `<a class="back" href="#/checks">${i("back",14)} К реестру проверок</a>
     <div class="detail-top">${tag(c.source)}<b>${esc(c.number)}</b>${status(c.status)}</div>
     <div class="page-heading detail-heading"><div><h1>${esc(c.title)}</h1><p>${esc(p.name)}</p></div></div>
     <dl class="facts">${kv("Период проведения",periodText(c))}${kv("Проверяющий орган",c.issuer)}${kv("Направление",directions[c.source].name)}${c.category?kv("Категория субъекта",professions[c.category]||c.category):""}</dl>
-    <section class="panel"><div class="panel-heading"><div class="inline"><h2>Документы проверки</h2><span class="counter">${docs.length}</span></div>${unread?'<span class="pending-text">'+unread+' на ознакомление</span>':""}</div>
-    ${docs.length?docs.map(d=>docLine(c,d)).join(""):empty("Документов пока нет","Направленные печатные формы появятся в этой проверке.")}</section>`;
+    ${tabs}${onExecution ? executionWorkspace(c, params, client.isDemo) : `<section class="panel"><div class="panel-heading"><div class="inline"><h2>Документы проверки</h2><span class="counter">${docs.length}</span></div>${unread?'<span class="pending-text">'+unread+' на ознакомление</span>':""}</div>
+    ${docs.length?docs.map(d=>docLine(c,d)).join(""):empty("Документов пока нет","Направленные печатные формы появятся в этой проверке.")}</section>`}`;
 }
 
 function profilePage() {
@@ -316,7 +333,6 @@ function openModal(cls, html) {
 function clearModal() {
   modalToken++;
   viewer = null;
-  replyRequestId = null;
   if (pdfUrl) URL.revokeObjectURL(pdfUrl);
   pdfUrl = null;
 }
@@ -390,50 +406,23 @@ function docFooter(c, d) {
     '<span><b>Ознакомлен</b><small>' + esc(d.receipt.actor) + " · " + esc(stampText(d.receipt.at)) +
     '</small></span></span>' : '<span class="receipt waiting">' + i("clock", 17) +
     'Ожидает ознакомления</span>';
-  $("#doc-footer").innerHTML = receipt + '<div class="actions">' + (canRespond(c, d) ?
-    '<button class="button outline" data-action="responses">' + i("reply", 16) + 'Ответ по предписанию' + (d
-      .responses.length ? " (" + d.responses.length + ")" : "") + '</button>' : "") + (d.receipt ? "" :
+  $("#doc-footer").innerHTML = receipt + '<div class="actions">' + (executionDocs(c).includes(d) ? '<a class="button outline" data-work-link href="' +
+    esc(executionLink(c,d,{reviewer:demoReview()}))+'">'+i("reply",16)+'Перейти к пунктам</a>' : "") + (d.receipt || demoReview() ? "" :
     '<button class="button primary" data-action="ack">' + i("check", 16) +
     'Подтвердить ознакомление</button>') + '</div>';
 }
 
-function responsePanel() {
-  const {
-    d,
-    c
-  } = viewer;
-  replyRequestId = crypto.randomUUID();
-  const history = d.responses.map(r =>
-    `<div class="response-row"><b>Пункт ${esc(r.pointId)} · ${esc(stampText(r.at))}</b><p>${esc(r.measures)}</p><small>${esc(r.actor)} · Исполнено ${esc(dateText(r.completed))}</small><button class="text-button" data-attachment="${esc(r.id)}" data-filename="${esc(r.filename)}">${i("download",14)} ${esc(r.filename)}</button></div>`
-    ).join("");
-  openModal("response-modal", header("Ответ по предписанию", c.number + " · № " + d.number) + `<div class="response-body"><form id="response-form">
-    <label>Пункт предписания<select name="point">${d.points.map(p=>'<option value="'+esc(p.id)+'">Пункт '+esc(p.id)+'</option>').join("")}</select></label>
-    <div class="point-context" id="point-info"></div>
-    <label>Принятые меры<textarea name="measures" maxlength="8000" required rows="3"></textarea></label>
-    <label>Дата исполнения<input type="date" name="completed" max="${localDay()}" required></label>
-    <label>Подтверждающий документ <small>до 8 МБ</small><input type="file" name="file" required></label>
-    <div class="form-error" role="alert" hidden></div><div class="actions"><button type="button" class="button outline" data-doc="${esc(d.id)}">К печатной форме</button><button class="button primary" type="submit">Направить ответ</button></div></form>
-    ${history?'<div class="reply-history"><h3>Направленные ответы</h3>'+history+'</div>':""}</div>`);
-  const next = nextUnansweredPoint(d);
-  if (next) $("#response-form select").value = next.id;
-  updatePoint();
-}
-
-function updatePoint() {
-  const id = $("#response-form select").value;
-  const p = viewer.d.points.find(p => p.id === id);
-  $("#point-info").innerHTML = esc(p.text) + '<small>Срок исполнения · ' + dateText(p.deadline) + '</small>';
-}
 async function refresh() {
   const v = ++boardVersion;
   const result = await client.loadCabinet();
   if (v !== boardVersion) return false;
+  if (JSON.stringify(data) === JSON.stringify(result)) return true;
   data = result;
   draw();
   return true;
 }
 async function ack(button) {
-  if (!viewer || !pdfUrl) return;
+  if (!viewer || !pdfUrl || demoReview()) return;
   const id = viewer.d.id,
     token = modalToken;
   button.disabled = true;
@@ -454,45 +443,7 @@ async function ack(button) {
     button.disabled = false;
   }
 }
-async function submitReply(form) {
-  const file = form.elements.file.files[0];
-  if (!file || !file.size || file.size > 8 * 1024 * 1024) return showError(
-    "Выберите непустой файл размером до 8 МБ.");
-  const measures = form.elements.measures.value.trim();
-  if (!measures) return showError("Укажите принятые меры.");
-  const id = viewer.d.id,
-    token = modalToken;
-  const sent = {
-    requestId: replyRequestId,
-    pointId: form.elements.point.value,
-    measures,
-    completed: form.elements.completed.value,
-    filename: file.name
-  };
-  const btn = form.querySelector('[type="submit"]');
-  btn.disabled = true;
-  try {
-    const encoded = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result.split(",")[1]);
-      reader.onerror = () => reject(Error("Не удалось прочитать файл."));
-      reader.readAsDataURL(file);
-    });
-    await client.sendResponse(id, {
-      ...sent,
-      fileBase64: encoded
-    });
-    await refresh();
-    if (modal.open && token === modalToken) {
-      viewer = findDocument(id);
-      responsePanel();
-    }
-    notice("Ответ по пункту зарегистрирован");
-  } catch (error) {
-    if (token === modalToken) showError(error.message);
-    btn.disabled = false;
-  }
-}
+bindExecution({modal, findDocument, openModal, header, close, refresh, notice, showError});
 document.addEventListener("click", async e => {
   const el = e.target.closest("button,a,[data-case]");
   if (!el || !data) return;
@@ -518,15 +469,7 @@ document.addEventListener("click", async e => {
       return;
     }
     if (el.dataset.doc) return showDoc(el.dataset.doc);
-    if (el.dataset.replyDoc) {
-      const found = findDocument(el.dataset.replyDoc);
-      if (found && canRespond(found.c, found.d)) {
-        clearModal();
-        viewer = found;
-        responsePanel();
-      }
-      return;
-    }
+    if (el.hasAttribute("data-work-link")) close();
     if (el.dataset.source) {
       filters.source = el.dataset.source;
       draw();
@@ -558,7 +501,6 @@ document.addEventListener("click", async e => {
       return;
     }
     if (action === "ack") return ack(el);
-    if (action === "responses") return responsePanel();
     if (el.dataset.case && !window.getSelection()?.toString()) location.hash = "/checks/" + el.dataset
       .case;
   } catch (error) {
@@ -578,22 +520,25 @@ document.addEventListener("change", e => {
     draw();
     $("#" + e.target.id)?.focus();
   }
-  if (e.target.matches("#response-form select")) updatePoint();
 });
-document.addEventListener("submit", e => {
-  if (e.target.id === "response-form") {
-    e.preventDefault();
-    submitReply(e.target);
-  }
-});
-window.addEventListener("hashchange", () => {
+function focusLinkedPoint() {
+  if (route().params.get("point")) shell.querySelector(".focus-point")?.focus();
+}
+window.addEventListener("hashchange", async () => {
   const filterNavigation = document.activeElement?.closest(".inbox-filters");
   mobileOpen = false;
   close();
   if (data) {
+    const requested = route().params.get("demoObject");
+    if (client.isDemo && requested && requested !== data.profile.id && client.demoProfiles.some(p => p.id === requested)) {
+      client.switchProfile(requested);
+      filters = baseFilters();
+      try { await refresh(); } catch (err) { notice(err.message); return; }
+    }
     draw();
     if (filterNavigation) shell.querySelector('.inbox-filters [aria-current="page"]')?.focus();
     window.scrollTo(0, 0);
+    focusLinkedPoint();
   }
 });
 document.addEventListener("visibilitychange", () => {
@@ -602,6 +547,10 @@ document.addEventListener("visibilitychange", () => {
 try {
   data = await client.initialize();
   draw();
+  focusLinkedPoint();
+  if (!client.isDemo) setInterval(() => {
+    if (!document.hidden && !modal.open) refresh().catch(() => {});
+  }, 30000);
 } catch (error) {
   shell.innerHTML = '<div class="load-error">' + i("info", 28) + '<h1>Кабинет недоступен</h1><p>' + esc(error
       .message) +

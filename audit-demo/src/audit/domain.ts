@@ -45,6 +45,12 @@ export function deliver(s:State,c:AuditCase,d:AuditDoc,at=now()){
   addLog(s,c,'Документ поступил в кабинет',d,c.issuer,at);
   notify(s,c,d,'Поступил документ',at);
 }
+// Keep newly reset demos usable after the original training dates. Saved deliveries retain their deadlines.
+function trainingDeadline(index=0){
+  const original=index?'2027-01-29':'2027-01-22';
+  const relative=new Date(Date.now()+(index?21:14)*86400000).toISOString().slice(0,10);
+  return original>relative?original:relative;
+}
 function inspection(source:'vga'|'sva',mode:'start'|'main'|'cross'|'history'):AuditCase{
   const v=source==='vga', cross=mode==='cross', start=mode==='start', old=mode==='history';
   const num=({start:41,main:37,cross:28,history:19})[mode]+(v?1:0);
@@ -61,7 +67,7 @@ function inspection(source:'vga'|'sva',mode:'start'|'main'|'cross'|'history'):Au
     const idx=c.documents.length+1, sentAt=when(day), src=opts.sourceId||type;
     const item:AuditDoc={id:id+'-'+src+'-'+(opts.version||1),sourceId:src,kind:type,title:names[type],basis,detail,history:{},
       number:'0'+num+'/'+String(idx).padStart(2,'0'),version:opts.version||1,sentAt,hidden:opts.hide,
-      points:(opts.items||[]).map((text,i)=>({text,id:src+'-'+(i+1),deadline:i?'2027-01-29':'2027-01-22'})),
+      points:(opts.items||[]).map((text,i)=>({text,id:src+'-'+(i+1),deadline:trainingDeadline(i)})),
       replies:[],receipt:opts.read||old?{at:sentAt.replace('05:00','08:30'),actor:rec.actor}:null,action:null};
     if(type==='prescription')item.title='Предписание на устранение нарушений';
     if(type==='obstruction'&&cross)item.title='Акт об отказе в доступе по встречной проверке';
@@ -71,7 +77,7 @@ function inspection(source:'vga'|'sva',mode:'start'|'main'|'cross'|'history'):Au
     if(cross&&type==='instruction')item.title=v?'Поручение на проведение встречного аудита':'Поручение на проведение встречной проверки';
     if(cross&&type==='additional')item.title=v?'Дополнительное поручение по встречному аудиту':'Дополнительное поручение по встречной проверке';
     if(cross&&type==='request')item.title=v?'Требование по предоставлению сведений по встречному аудиту':'Требование по предоставлению сведений по встречной проверке';
-    const action=(t:DocumentAction['type']):DocumentAction=>({type:t,deadline:t==='decision'?null:'2027-01-22',
+    const action=(t:DocumentAction['type']):DocumentAction=>({type:t,deadline:t==='decision'?null:trainingDeadline(),
       options:t==='decision'?['sign','sign-with-objections']:[],allowRefusal:type==='request',pending:!old});
     if(type==='report'||type==='act')item.action=action('decision');
     if(type==='request'||type==='conclusion')item.action=action('reply');
@@ -202,6 +208,15 @@ export function validate(c:AuditCase,d:AuditDoc,key:string,p:Packet){
 export const directRequest=(c:Inspection,d:CabinetDocument)=>!!(c as AuditCase).cross&&d.kind==='request';
 export const mayRespond=(c:Inspection,d:CabinetDocument)=>!!d.receipt||directRequest(c,d);
 
+// Only an unanswered request in the waiting phase can expire. Date-only source values use UTC.
+export function requestTimeout(c:Inspection,d:CabinetDocument,at=Date.now()){
+  if(d.kind!=='request'||!d.action?.deadline||!mayRespond(c,d))return '';
+  const a=current(d as AuditDoc);
+  if(a&&a.stage!=='draft')return '';
+  if(!(at>=Date.parse(d.action.deadline)))return '';
+  return directRequest(c,d)?'Срок истёк. Отказ зарегистрирован автоматически.':'Срок истёк. Ожидается решение аудитора.';
+}
+
 // Each effective final document has its own receipt. Old deliveries do not block a new response.
 export function missingBasis(c:AuditCase){
   return c.documents.find(d=>!d.hidden&&['conclusion','prescription'].includes(d.kind)&&!d.receipt&&
@@ -212,6 +227,8 @@ export function basisFor(c:AuditCase,d:AuditDoc){
 }
 export function dispatch(s:State,id:string,key:string,task:'draft'|'sign'|'send'|'review'|'reopen',input:Packet,expected?:string){
   const {c,d}=actionable(s,id), a=current(d,key);
+  const expired=requestTimeout(c,d);
+  check(!expired,expired);
   const direct=key==='respond'&&c.source==='sva'&&d.kind==='prescription';
   check(direct||mayRespond(c,d),'Сначала подтвердите ознакомление с документом.');
   check(a?.id===expected,'Состояние документа изменилось. Откройте его повторно.');
@@ -257,7 +274,7 @@ export function dispatch(s:State,id:string,key:string,task:'draft'|'sign'|'send'
         const p=d.points.at(-1)!;
         const next:AuditDoc={...d,id:d.id+'-retry',sourceId:d.sourceId+'-retry',number:d.number+'-П',receipt:null,history:{},version:1,
           basis:'Новое требование по результатам рассмотрения ответа на № '+d.number+'.',detail:'Повторно представьте подписанные документы.',
-          points:[{...p,id:p.id+'-retry'}],action:{...d.action!,pending:true}};
+          points:[{...p,id:p.id+'-retry'}],action:{...d.action!,deadline:trainingDeadline(),pending:true}};
         c.documents.push(next);deliver(s,c,next);
       }
     }

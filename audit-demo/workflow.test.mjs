@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {acknowledge,seed,blank,lookup,current,dispatch,recordParty,today,upgradeAudits} from "./src/audit/domain.ts";
+import {acknowledge,seed,blank,lookup,current,dispatch,recordParty,today,upgradeAudits,requestTimeout} from "./src/audit/domain.ts";
 import {provision,answerCommission,dueOn} from "./src/audit/commission.ts";
 const file=new File(["test"],"file.pdf",{type:"application/pdf"});
 function scenario(id="vga-38"){
@@ -157,4 +157,20 @@ test('Только СВА принимает самостоятельный от
  assert.equal(current(doc('conclusion'),'measures'),undefined);
  const v=scenario('vga-38'), order=v.doc('prescription');v.ack(order);
  assert.throws(()=>v.act(order,'respond','send',{text:'Ответ'}));
+});
+test('Срок обычного требования учитывается после ознакомления, встречного — сразу',()=>{
+ const {c,doc,ack,act}=scenario(), d=doc('request');
+ d.action.deadline='2020-01-01';
+ assert.equal(requestTimeout(c,d),'');ack(d);
+ assert.match(requestTimeout(c,d),/решение аудитора/);assert.throws(()=>act(d,'reply','draft'),/Срок истёк/);
+ const cross=scenario('sva-28'), x=cross.doc('request');x.action.deadline='2020-01-01';
+ assert.equal(requestTimeout(cross.c,x,Date.parse(x.action.deadline)-1),'');
+ assert.match(requestTimeout(cross.c,x),/Отказ зарегистрирован автоматически/);
+ assert.throws(()=>cross.act(x,'reply','send',{rows:[{...x.points[0],files:[file],note:''}]}),/Срок истёк/);
+});
+test('Срок, истёкший после отправки, не отменяет уже полученный ответ',()=>{
+ const {doc,c,act}=scenario('vga-29'), d=doc('request');
+ act(d,'reply','send',{rows:[{...d.points[0],files:[],note:'Доставлено'}]});
+ d.action.deadline='2020-01-01';
+ assert.equal(requestTimeout(c,d),'');act(d,'reply','review');assert.equal(current(d).stage,'accepted');
 });

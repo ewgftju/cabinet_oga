@@ -1,4 +1,4 @@
-import {current,mayRespond,type AuditCase} from "../audit/domain";
+import {requestTimeout,current,mayRespond,type AuditCase} from "../audit/domain";
 import type { AuditDoc } from "../audit/domain";
 import { labelFor } from "../audit/Actions";
 import { useEffect, useState } from "react";
@@ -43,6 +43,7 @@ export function DocumentDialog({ id, onClose }: { id: string; onClose: () => voi
 
   if (!found) return null;
   const { c, d, latest } = found;
+  const expired=requestTimeout(c,d);
   // Документ по рассмотрению обращения: ответ и замечания — в своём окне, окончательный ответ — только просмотр
   const review = isComplaintCase(c)
     ? reviewState(d, findComplaint(complaints, c.complaintId)?.status === "finalReceived"
@@ -141,7 +142,7 @@ export function DocumentDialog({ id, onClose }: { id: string; onClose: () => voi
               <span className="receipt waiting"><Icon name="clock" size={17} />{t.waitingAck}</span>
             ) : <span />}
             <div className="actions">
-              {review ? (
+              {expired?<span className="pending-text">{expired}</span>:review ? (
                 <>
                   {review.canAct && (
                     <button type="button" className="button outline" onClick={() => open({ kind: "reviewRespond", id: d.id })}>

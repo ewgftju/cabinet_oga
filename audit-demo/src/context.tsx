@@ -1,4 +1,4 @@
-import {directRequest} from "./audit/domain";
+import {directRequest,requestTimeout,today} from "./audit/domain";
 import { createContext, useContext } from "react";
 import type { Dict, Lang } from "./i18n";
 import type {
@@ -124,7 +124,8 @@ export const awaitingPoints = (c: Inspection) =>
 
 /** Ждёт ли источник ответа объекта по документу (пункты, запрос или решение). */
 export const canRespond = ({ d }: Located) => d.action !== null;
-export const isPending = ({ d }: Located) => !!d.action?.pending && !d.action.closed;
+export const isPending = ({ c,d }: Located) => !!d.action?.pending && !d.action.closed && c.status!=="closed"
+  && !requestTimeout(c,d) && (d.kind!=="draft-decision"||!d.action.deadline||d.action.deadline>=today());
 const active = (status: string) => status === "submitted" || status === "accepted";
 /** Первый пункт без направленного или принятого ответа (возвращённый ответ снова открывает пункт). */
 export const nextUnansweredPoint = ({ d }: Located) =>

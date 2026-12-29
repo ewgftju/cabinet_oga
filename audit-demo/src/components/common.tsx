@@ -1,4 +1,4 @@
-import {mayRespond,directRequest} from "../audit/domain";
+import {mayRespond,directRequest,requestTimeout} from "../audit/domain";
 import { labelFor,statusFor } from "../audit/Actions";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
@@ -80,6 +80,7 @@ export function DocLine({ item, showCase = false, badges, metadataAction }:
   const versioned = d.version > 1 || !!d.previous?.length;
   const action = canRespond(item) ? d.action : null;
   const label = action && labelFor(d);
+  const expired=requestTimeout(c,d);
   return (
     <article className="doc-line">
       <span className="pdf-mark" aria-hidden="true">PDF</span>
@@ -97,7 +98,8 @@ export function DocLine({ item, showCase = false, badges, metadataAction }:
           {metadataAction}
         </div>
         {showCase && <Link className="case-ref" to={"/checks/" + c.id}>{c.number} · {c.title}</Link>}
-        {action && mayRespond(c,d) && (
+        {expired&&<div className="reply-line"><small className="pending-text">{expired}</small></div>}
+        {action && mayRespond(c,d) && (!expired||statusFor(d)) && (
           <div className="reply-line">
             {/* Ответы по пунктам предписания — в разделе «Исполнение» дела, остальные действия — в окне ответа */}
             {action.type === "points" ? (
@@ -106,11 +108,11 @@ export function DocLine({ item, showCase = false, badges, metadataAction }:
               </Link>
             ) : (
               <button type="button" className="text-button reply-link" onClick={() => open({ kind: "response", id: d.id })}>
-                <Icon name="reply" size={14} />{label}
+                <Icon name="reply" size={14} />{expired?"Просмотреть черновик":label}
               </button>
             )}
             {statusFor(d) && <small>{statusFor(d)}</small>}
-            {action.pending && action.deadline && (
+            {!expired && action.pending && action.deadline && (
               <small className="pending-text">{t.answerBy(dateText(action.deadline, lang))}</small>
             )}
             {action.pending && d.replies.at(-1)?.status === "returned" && (
@@ -121,7 +123,7 @@ export function DocLine({ item, showCase = false, badges, metadataAction }:
       </div>
       <div className={"doc-state " + (d.receipt || (directRequest(c,d)&&!action?.pending) ? "done" : "waiting")}>
         <Icon name={d.receipt || (directRequest(c,d)&&!action?.pending) ? "checkCircle" : "clock"} size={15} />
-        <span>{directRequest(c,d) ? statusFor(d)||'Ожидает ответа' : d.receipt ? t.acknowledged : t.awaiting}</span>
+        <span>{expired?'Срок истёк':directRequest(c,d) ? statusFor(d)||'Ожидает ответа' : d.receipt ? t.acknowledged : t.awaiting}</span>
       </div>
     </article>
   );

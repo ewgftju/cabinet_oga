@@ -3,7 +3,7 @@ import {Dialog, DialogHeader} from '../components/Dialog';
 import {findDocument, useCabinet} from '../context';
 import type {CabinetDocument,Inspection} from '../types';
 import {dateText, stampText} from '../format';
-import {missingBasis,mayRespond,blank, current, dispatch, routeName, stateLabels, today, type Answer,type AuditCase,type AuditDoc, type Line,type Packet} from './domain';
+import {requestTimeout,missingBasis,mayRespond,blank, current, dispatch, routeName, stateLabels, today, type Answer,type AuditCase,type AuditDoc, type Line,type Packet} from './domain';
 import {change} from './store';
 
 export function labelFor(item:CabinetDocument){
@@ -61,7 +61,8 @@ function Work({c,d,name,onClose}:{c:AuditCase;d:AuditDoc;name:string;onClose:()=
   const decide=d.action?.type==='decision'&&name==='reply', appeal=name==='appeal', measures=name==='measures';
   const direct=name==='respond'&&c.source==='sva'&&d.kind==='prescription';
   const blocked=direct?undefined:measures?missingBasis(c):!mayRespond(c,d)?d:undefined;
-  const request=d.kind==='request', editable=c.status!=='closed'&&(!a||a.stage==='draft'||(direct&&a.stage==='delivered')||(a.stage==='returned'&&!request));
+  const expired=requestTimeout(c,d);
+  const request=d.kind==='request', editable=!expired&&c.status!=='closed'&&(!a||a.stage==='draft'||(direct&&a.stage==='delivered')||(a.stage==='returned'&&!request));
   const [error,setError]=useState(''),[busy,setBusy]=useState(false);
   const [p,setP]=useState<Packet>(()=>direct&&a?.stage==='delivered'?blank():a??{...blank(),rows:(request?d.points:point?[point]:[]).map(x=>({id:x.id,text:x.text,note:'',files:[],date:point?today():undefined}))});
   const patch=(part:Partial<Packet>)=>{setError('');setP({...p,...part})};
@@ -86,7 +87,8 @@ function Work({c,d,name,onClose}:{c:AuditCase;d:AuditDoc;name:string;onClose:()=
         {direct&&<div className="audit-note">В СВА можно направить текст или файл по предписанию. Сведения по пунктам и подписанный ответ о принятых мерах оформляются отдельно.</div>}
         {measures&&<div className="audit-note">Получатель — {c.issuer}. Основания — {c.documents.filter(x=>['conclusion','prescription'].includes(x.kind)).map(x=>x.title+' № '+x.number+' (версия '+x.version+')').join(', ')}. Сведения по отдельным пунктам доступны на вкладке «Исполнение».</div>}
         {point&&<div className="audit-note">{point.text}. Срок до {dateText(point.deadline,'ru')}.</div>}
-        {prior.filter(x=>x.stage!=='draft').map(x=><Summary c={c} a={x} key={x.id}/>)}
+        {expired&&<div className="audit-note">{expired}</div>}
+        {prior.filter(x=>expired||x.stage!=='draft').map(x=><Summary c={c} a={x} key={x.id}/>)}
         {editable&&<>
           {decide&&<fieldset><legend>Вариант подписания *</legend>
             {['sign','object'].map((value,i)=><label key={value} className="audit-option">

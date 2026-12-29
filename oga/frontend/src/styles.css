@@ -2908,11 +2908,6 @@ body:has(dialog[open]) {
   overflow-wrap: anywhere;
 }
 
-.review-document-preview .reply-files {
-  padding: 0;
-  list-style: none;
-}
-
 .review-source {
   max-height: 260px;
   overflow: auto;
@@ -3011,4 +3006,127 @@ body:has(dialog[open]) {
   .complaint-paper-signature {
     break-inside: avoid;
   }
+}
+
+/* Файлы карточками: приложения к документу комиссии, вложения ответа */
+.file-cards {
+  display: grid;
+  gap: 8px;
+  width: min(100%, 520px);
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.file-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--blue-line);
+  border-left: 3px solid var(--blue);
+  border-radius: 8px;
+  background: var(--blue-soft);
+  font-size: 14px;
+}
+
+.file-card > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+
+.file-card small {
+  display: block;
+  margin: 0;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.file-card .button {
+  flex: none;
+  min-height: 34px;
+  margin: 0;
+}
+
+@media print {
+  .file-card .button {
+    display: none;
+  }
+}
+
+.doc-attachments {
+  margin: 8px 0;
+}
+
+.document-files-strip {
+  flex-wrap: wrap;
+}
+
+.editor-field,
+.files-field {
+  display: grid;
+  gap: 8px;
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.files-field > .button {
+  justify-self: start;
+}
+
+.editor-field > span > b,
+.files-field > span > b {
+  margin-left: 2px;
+  color: var(--red);
+}
+
+.reply-paper-requisites {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 26px;
+}
+
+.reply-paper-requisites > span:not(:nth-child(2)) {
+  min-width: 120px;
+  border-bottom: 1px solid currentColor;
+  text-align: center;
+}
+
+.complaint-paper .reply-paper-to {
+  max-width: 52%;
+  margin: 24px 0 30px auto;
+  font-weight: 700;
+  text-align: left;
+}
+
+.reply-attachments {
+  width: min(100%, 520px);
+  margin: 16px auto 0;
+}
+
+.leader-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.leader-fields b {
+  margin-left: 2px;
+  color: var(--red);
+}
+
+@media (max-width: 640px) {
+  .leader-fields {
+    grid-template-columns: 1fr;
+  }
+}
+
+.reply-paper-stamp {
+  display: inline-block;
+  padding: 3px 8px;
+  border: 1px solid #1f4e9c;
+  color: #1f4e9c;
+  font-size: 13px;
 }

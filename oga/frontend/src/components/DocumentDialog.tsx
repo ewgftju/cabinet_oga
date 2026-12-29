@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import * as api from "../api";
-import { canRespond, findComplaint, findDocument, needsReceipt, reviewState, useCabinet } from "../context";
+import { canRespond, findComplaint, findDocument, isComplaintCase, needsReceipt, reviewState, useCabinet } from "../context";
 import { localDay, stampText } from "../format";
 import { Icon } from "../icons";
 import { Dialog, DialogHeader } from "./Dialog";
+import { DocumentFiles } from "./ReviewDocuments";
 
 const fileName = (caseNumber: string, number: string, version: number) =>
   `${caseNumber}_${number.replaceAll("/", "-")}_v${version}.pdf`;
@@ -39,8 +40,8 @@ export function DocumentDialog({ id, onClose }: { id: string; onClose: () => voi
 
   if (!found) return null;
   const { c, d, latest } = found;
-  // Документ по рассмотрению жалобы: ответ и замечания — в своём окне, окончательный ответ — только просмотр
-  const review = c.complaintId
+  // Документ по рассмотрению обращения: ответ и замечания — в своём окне, окончательный ответ — только просмотр
+  const review = isComplaintCase(c)
     ? reviewState(d, findComplaint(complaints, c.complaintId)?.status === "finalReceived"
       || c.documents.some((doc) => doc.kind === "final-answer"), localDay())
     : null;
@@ -109,6 +110,12 @@ export function DocumentDialog({ id, onClose }: { id: string; onClose: () => voi
           <iframe title={t.printTitle + " · " + d.title} src={url + "#view=FitH"} />
         )}
       </div>
+      {!!d.attachments?.length && (
+        <div className="version-strip document-files-strip">
+          <span>{t.review.documentFiles}:</span>
+          <DocumentFiles files={d.attachments} />
+        </div>
+      )}
       <div className="form-error" role="alert" hidden={!error}>{error}</div>
       <div className="doc-footer">
         {url && !latest && (

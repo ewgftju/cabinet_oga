@@ -3,11 +3,11 @@ import { DocLine, Empty, Status, Tag } from "../components/common";
 import { AuditExecution } from "../audit/Actions";
 import { Timeline, ThirdParties, Outgoing } from "../audit/Sections";
 import { current, type AuditDoc } from "../audit/domain";
-import { executionDocuments, useCabinet } from "../context";
+import { executionDocuments, isComplaintCase, useCabinet } from "../context";
 import { pendingCount, periodText } from "../format";
 import { Icon } from "../icons";
 import type { CabinetDocument, Inspection } from "../types";
-import { ComplaintCard } from "./ComplaintCard";
+import { ComplaintCard, RegisteredAppealCard } from "./ComplaintCard";
 
 const Fact = ({ label, value }: { label: string; value: string }) => (
   <div><dt>{label}</dt><dd>{value}</dd></div>
@@ -19,8 +19,10 @@ export function CaseDetail() {
   const [params, setParams] = useSearchParams();
   const c = data.cases.find((item) => item.id === id);
   if (!c) return <Empty title={t.caseNotFound} detail={t.caseNotFoundHint} back />;
-  // Дело рассмотрения жалобы открывается её карточкой (сюда ведут ссылки уведомлений о документах комиссии)
+  // Дело рассмотрения жалобы открывается её карточкой (сюда ведут ссылки уведомлений о документах комиссии);
+  // обращение, зарегистрированное рабочим органом, — такой же карточкой без подписанной жалобы
   if (c.complaintId) return <ComplaintCard complaintId={c.complaintId} />;
+  if (isComplaintCase(c)) return <RegisteredAppealCard c={c} />;
   // В списке — только последняя версия каждого документа (прежние — в окне документа)
   const docs = [...c.documents].sort((a, b) => b.sentAt.localeCompare(a.sentAt) || b.version - a.version);
   const unread = pendingCount(c);

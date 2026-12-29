@@ -20,6 +20,7 @@ export function Timeline({item}:{item:Inspection}){
 export function Outgoing({item}:{item:Inspection}){
   const c=item as AuditCase,{open}=useCabinet();
   const report=c.documents.find(x=>x.kind==='report'), conclusion=c.documents.find(x=>x.kind==='conclusion');
+  const order=c.documents.find(x=>x.kind==='prescription'&&current(x,'respond'));
   const appeal=report&&current(report,'appeal');
   const rows=c.documents.filter(x=>x.kind==='request'&&current(x));
   return <section className="panel"><div className="panel-heading"><h2>Ответы и возражения</h2></div>
@@ -28,6 +29,8 @@ export function Outgoing({item}:{item:Inspection}){
       <button className="button outline" onClick={()=>open({kind:appeal?'response':'document',id:report.id})}>{appeal?'Открыть возражения':'Открыть отчёт'}</button></div>}
     {conclusion&&<div className="audit-section audit-row"><div><strong>Ответ о принятых мерах</strong><p>{statusFor(conclusion)||'Ответ аудитору по заключению и решению'}</p></div>
       <button className="button outline" onClick={()=>open({kind:conclusion.receipt?'response':'document',id:conclusion.id})}>{conclusion.receipt?'Открыть ответ':'Ознакомиться с основанием'}</button></div>}
+    {order&&<div className="audit-section audit-row"><div><strong>Ответ на предписание СВА № {order.number}</strong><p>{stateLabels[current(order,'respond')!.stage]}</p></div>
+      <button className="button outline" onClick={()=>open({kind:'response',id:order.id,taskKey:'respond'})}>Открыть ответ на предписание</button></div>}
     {rows.map(d=><div key={d.id} className="audit-section audit-row"><div><strong>Ответ на требование № {d.number}</strong><p>{statusFor(d)}</p></div>
       <button className="button outline" onClick={()=>open({kind:'response',id:d.id})}>{labelFor(d)}</button></div>)}
   </section>

@@ -1,12 +1,14 @@
+import {current,mayRespond,type AuditCase} from "../audit/domain";
 import type { AuditDoc } from "../audit/domain";
 import { labelFor } from "../audit/Actions";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import * as api from "../api";
-import { canRespond, findComplaint, findDocument, needsReceipt, reviewState, useCabinet } from "../context";
+import { canRespond, findComplaint, findDocument, isComplaintCase, needsReceipt, reviewState, useCabinet } from "../context";
 import { localDay, stampText } from "../format";
 import { Icon } from "../icons";
 import { Dialog, DialogHeader } from "./Dialog";
+import { DocumentFiles } from "./ReviewDocuments";
 
 const fileName = (caseNumber: string, number: string, version: number) =>
   `${caseNumber}_${number.replaceAll("/", "-")}_v${version}.pdf`;
@@ -41,8 +43,8 @@ export function DocumentDialog({ id, onClose }: { id: string; onClose: () => voi
 
   if (!found) return null;
   const { c, d, latest } = found;
-  // Документ по рассмотрению жалобы: ответ и замечания — в своём окне, окончательный ответ — только просмотр
-  const review = c.complaintId
+  // Документ по рассмотрению обращения: ответ и замечания — в своём окне, окончательный ответ — только просмотр
+  const review = isComplaintCase(c)
     ? reviewState(d, findComplaint(complaints, c.complaintId)?.status === "finalReceived"
       || c.documents.some((doc) => doc.kind === "final-answer"), localDay())
     : null;
@@ -120,6 +122,12 @@ export function DocumentDialog({ id, onClose }: { id: string; onClose: () => voi
           <iframe title={t.printTitle + " · " + d.title} src={url + "#view=FitH"} />
         )}
       </div>
+      {!!d.attachments?.length && (
+        <div className="version-strip document-files-strip">
+          <span>{c.source==="objections"?t.review.documentFiles:"Приложения к отчёту"}:</span>
+          <DocumentFiles files={d.attachments} />
+        </div>
+      )}
       <div className="form-error" role="alert" hidden={!error}>{error}</div>
       <div className="doc-footer">
         {url && !latest && (
@@ -146,21 +154,26 @@ export function DocumentDialog({ id, onClose }: { id: string; onClose: () => voi
                     </button>
                   )}
                 </>
-              ) : d.receipt && canRespond(found) && d.action?.type === "points" ? (
+              ) : mayRespond(c,d) && canRespond(found) && d.action?.type === "points" ? (
                 <Link className="button outline" to={`/checks/${c.id}?tab=execution`} onClick={onClose}>
                   <Icon name="reply" size={16} />
                   {labelFor(d)}
                 </Link>
-              ) : d.receipt && canRespond(found) && (
+              ) : mayRespond(c,d) && canRespond(found) && (
                 <button type="button" className="button outline" onClick={() => open({ kind: "response", id: d.id })}>
                   <Icon name="reply" size={16} />
                   {labelFor(d)}
                   {d.replies.length ? ` (${d.replies.length})` : ""}
                 </button>
               )}
+              {c.source==='sva'&&d.kind==='prescription'&&(c.status!=='closed'||current(d as AuditDoc,'respond'))&&(
+                <button type="button" className="button outline" onClick={()=>open({kind:'response',id:d.id,taskKey:'respond'})}>
+                  {current(d as AuditDoc,'respond')?'Открыть ответ на предписание':'Предоставить ответ'}
+                </button>
+              )}
               {needsReceipt(found) && (
                 <button type="button" className="button primary" disabled={busy} onClick={acknowledge}>
-                  <Icon name="check" size={16} />{d.kind==='instruction'&&c.source==='vga'&&lang==='ru'?'Подписать ознакомление':t.confirmAck}
+                  <Icon name="check" size={16} />{d.kind==='instruction'&&!(c as AuditCase).cross&&lang==='ru'?'Подписать ознакомление':t.confirmAck}
                 </button>
               )}
             </div>

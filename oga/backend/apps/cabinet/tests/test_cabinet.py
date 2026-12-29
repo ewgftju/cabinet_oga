@@ -200,3 +200,11 @@ def test_profile_card_and_catalog(directory, login):
     catalog = alice.get("/api/catalog").json()
     assert catalog["caseStatuses"] == {"active": "В работе", "execution": "На исполнении", "closed": "Завершена"}
     assert alice.get("/api/cabinet").json() == {"profile": me, "cases": []}
+
+
+def test_module_finds_object_card_by_bin(directory, sources):
+    found = sources["vga"].get(f"/api/integration/v1/objects/{STATE}")
+    assert found.status_code == 200 and found.json()["id"] == STATE and found.json()["name"]
+    missing = sources["vga"].get("/api/integration/v1/objects/999999999999")
+    assert (missing.status_code, missing.json()["code"]) == (404, "unknown_recipient")
+    assert APIClient().get(f"/api/integration/v1/objects/{STATE}").status_code == 401

@@ -49,3 +49,5 @@
 .audit-paper h3,.audit-paper h2{text-align:center;margin:16px 0;font-family:inherit}
 .audit-paper p{white-space:pre-line;margin:18px 0}
 @media(max-width:700px){.audit-paper-scroll{padding:6px}.audit-paper{padding:15px;font-size:16px}.audit-paper h2{font-size:20px}.audit-paper h3{font-size:17px}.audit-paper p{margin:12px 0}.doc-footer{max-height:39dvh;overflow:auto}.viewer-strip{flex-wrap:wrap}}
+/* Keep file downloads above the full-row document button. */
+.doc-line .file-card .button{position:relative;z-index:1}

@@ -114,6 +114,14 @@ class ComplaintOriginalView(APIView):
                              download="download" in request.query_params)
 
 
+class DocumentAttachmentView(APIView):
+    @extend_schema(tags=TAG, summary="Приложение к полученному документу",
+                   responses={(200, "application/octet-stream"): OpenApiTypes.BINARY})
+    def get(self, request, pk):
+        attachment = services.document_attachment_for_recipient(request.user.represented_id, pk)
+        return file_response(attachment.file, attachment.filename, "application/octet-stream", download=True)
+
+
 class AttachmentView(APIView):
     @extend_schema(tags=TAG, summary="Вложение своего ответа",
                    responses={(200, "application/octet-stream"): OpenApiTypes.BINARY})

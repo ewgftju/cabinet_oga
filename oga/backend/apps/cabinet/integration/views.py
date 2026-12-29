@@ -11,6 +11,8 @@ from saq_platform.s2s import ServicePrincipal, ServiceTokenAuthentication
 
 from apps.cabinet import catalog, complaints, services
 from apps.cabinet.files import file_response
+from apps.core.exceptions import Problem
+from apps.directory.models import SaqObject
 
 TAG = ["Интеграция с модулями-источниками"]
 
@@ -89,6 +91,25 @@ class DeliveriesView(SourceView):
     def post(self, request):
         result = services.deliver(self.source, request.data)
         return Response(result, status=status.HTTP_201_CREATED if result["created"] else status.HTTP_200_OK)
+
+
+class ObjectView(SourceView):
+    @extend_schema(
+        tags=TAG,
+        summary="Карточка объекта по БИН/ИИН",
+        description="Есть ли у объекта карточка справочника — то есть дойдёт ли до него документ модуля.",
+        responses={
+            200: OpenApiResponse({"type": "object", "properties": {
+                "id": {"type": "string"}, "name": {"type": "string"}, "region": {"type": "string"},
+            }}),
+            404: OpenApiResponse(ERROR, description="Карточки нет"),
+        },
+    )
+    def get(self, request, bin):
+        card = SaqObject.objects.filter(pk=bin).first()
+        if card is None:
+            raise Problem(status.HTTP_404_NOT_FOUND, "unknown_recipient")
+        return Response({"id": card.id, "name": card.name, "region": card.region})
 
 
 class CasesView(SourceView):
@@ -176,6 +197,30 @@ class DocumentAppealView(SourceView):
     )
     def post(self, request):
         return Response(complaints.store_appeal(self.source, request.data))
+
+
+class DocumentAttachmentsView(SourceView):
+    @extend_schema(
+        tags=TAG,
+        summary="Приложение к направленной версии документа",
+        description=(
+            "Тело: `{recipient, caseId, documentId, version, id, filename, contentBase64}` в идентификаторах "
+            "источника; `id` — идентификатор файла у источника. Файл до 8 МБ, до 10 приложений на версию. Объект "
+            "видит приложения рядом с документом. 201 — приложение принято, 200 — повтор того же файла, 409 "
+            "`attachment_conflict` — под этим id уже принят другой файл."
+        ),
+        request=OpenApiTypes.OBJECT,
+        responses={
+            201: OpenApiResponse({"type": "object"}, description="Приложение принято"),
+            200: OpenApiResponse({"type": "object"}, description="Приложение уже принято"),
+            400: OpenApiResponse(ERROR),
+            404: OpenApiResponse(ERROR, description="Версия документа не направлялась"),
+            409: OpenApiResponse(ERROR),
+        },
+    )
+    def post(self, request):
+        result, created = services.attach_to_document(self.source, request.data)
+        return Response(result, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
 
 class AttachmentView(SourceView):

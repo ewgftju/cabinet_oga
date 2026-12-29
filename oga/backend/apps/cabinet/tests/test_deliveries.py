@@ -177,3 +177,17 @@ def test_source_authentication(directory, sources, packet):
     expired.credentials(HTTP_AUTHORIZATION=f"Bearer {make_service_token('saq-vga', ttl=-60)}")
     assert expired.get("/api/integration/v1/events").status_code == 401
     assert sources["vga"].post(DELIVERIES, "{}", content_type="text/plain").status_code == 415
+
+
+def test_recipient_of_a_request_may_not_be_the_applicant(directory, sources, packet, login):
+    """Запрос по чужому обращению: признак меняется новой редакцией дела (замечание 21.12.2026)."""
+    body = packet("foreign", STATE)
+    assert send(sources["vga"], body).status_code == 201
+    client = login("state", STATE)
+    assert client.get("/api/cabinet").json()["cases"][0]["applicant"] is True  # источник признак не передал
+    case = {**body["case"], "revision": body["case"]["revision"] + 1, "applicant": False}
+    url = "/api/integration/v1/cases"
+    assert sources["vga"].patch(url, {"recipient": STATE, "case": case}, format="json").status_code == 200
+    assert client.get("/api/cabinet").json()["cases"][0]["applicant"] is False
+    bad = {**case, "revision": case["revision"] + 1, "applicant": "нет"}
+    assert sources["vga"].patch(url, {"recipient": STATE, "case": bad}, format="json").status_code == 400

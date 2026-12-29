@@ -1,8 +1,10 @@
 import { createContext, useContext } from "react";
 import type { Dict, Lang } from "./i18n";
 import type {
-  Cabinet, CabinetDocument, Catalog, Complaints, Inspection, Located, Methods, Receipt, Reply, SubmittedComplaint,
+  AppealStatus, Cabinet, CabinetDocument, Catalog, Complaints, Inspection, Located, Methods, Receipt, Reply,
+  SubmittedComplaint,
 } from "./types";
+import { localDay } from "./format";
 
 export type Modal =
   | { kind: "document"; id: string }
@@ -127,26 +129,49 @@ const active = (status: string) => status === "submitted" || status === "accepte
 export const nextUnansweredPoint = ({ d }: Located) =>
   d.points.find((point) => !d.replies.some((reply) => reply.pointId === point.id && active(reply.status)));
 
-/** Дело — рассмотрение жалобы, поданной из кабинета: в реестре оно представлено самой жалобой. */
-export const isComplaintCase = (c: Inspection) => !!c.complaintId;
+/** Дело «Возражений» — обращение в Апелляционную комиссию. В реестре оно стоит в «Моих жалобах»: жалобой, поданной из
+ * кабинета, или обращением, которое зарегистрировал рабочий орган (complaintId нет). Документы и действия те же. */
+export const isComplaintCase = (c: Inspection) => c.source === "objections";
 
-/** Окончательный ответ по жалобе не требует подтверждения ознакомления. */
-export const needsReceipt = ({ c, d }: Located) => !d.receipt && !(isComplaintCase(c) && d.kind === "final-answer");
+/** Статус обращения, зарегистрированного рабочим органом: рассмотрение завершено или получен окончательный ответ.
+ *  Объекту, который не заявитель, — только ход его ответа на запрос, без статусов рассмотрения (замечание 21.12.2026). */
+export const appealStage = (c: Inspection): AppealStatus =>
+  !c.applicant ? requestStage(c) : c.status === "closed" || c.documents.some((d) => d.kind === "final-answer") ? "finalReceived" : "reviewing";
+function requestStage(c: Inspection): AppealStatus {
+  const states = caseDocuments(c).map((d) => reviewState(d, false, localDay())).filter((state) => state.isRequest);
+  if (!states.length) return "received";
+  return states.every((state) => state.reply) ? "replySent" : "awaitingReply";
+}
+/** Срок рассмотрения такого обращения: у завершённого дела `end` — уже дата завершения. */
+export const appealDue = (c: Inspection) => (c.status === "closed" || !c.applicant ? null : c.end);
+
+/** Запрос Апелляционной комиссии (на него отвечают) и окончательный ответ по жалобе не требуют подтверждения
+ * ознакомления. */
+export const needsReceipt = ({ c, d }: Located) =>
+  // На запрос объект отвечает, к проекту решения направляет замечания — подтверждать их не нужно (замечание 17.12.2026)
+  !d.receipt && d.kind !== "commission-request" && !(isComplaintCase(c) && ["draft-decision", "final-answer"].includes(d.kind));
 
 export const findComplaint = (complaints: Complaints | null, id: string | null | undefined): SubmittedComplaint | undefined =>
   id ? complaints?.submitted.find((item) => item.id === id) : undefined;
 
-/** Документы по рассмотрению жалобы (последние версии), в порядке поступления. */
-export function reviewDocuments(data: Cabinet, complaint: SubmittedComplaint): CabinetDocument[] {
-  const reviewCase = data.cases.find((c) => c.id === complaint.reviewCaseId) ?? data.cases.find((c) => c.complaintId === complaint.id);
+/** Дело с документами по рассмотрению жалобы, поданной из кабинета. */
+export const reviewCaseOf = (data: Cabinet, complaint: SubmittedComplaint) =>
+  data.cases.find((c) => c.id === complaint.reviewCaseId) ?? data.cases.find((c) => c.complaintId === complaint.id);
+
+/** Документы по рассмотрению обращения (последние версии), в порядке поступления. */
+export function caseDocuments(c: Inspection | undefined): CabinetDocument[] {
   const received = (d: CabinetDocument) => d.receivedAt ?? d.sentAt;
-  return [...(reviewCase?.documents ?? [])].sort((a, b) => received(a).localeCompare(received(b)));
+  return [...(c?.documents ?? [])].sort((a, b) => received(a).localeCompare(received(b)));
 }
+
+export const reviewDocuments = (data: Cabinet, complaint: SubmittedComplaint) => caseDocuments(reviewCaseOf(data, complaint));
 
 export interface ReviewState {
   isRequest: boolean;
-  /** Подписанный ответ объекта или замечания. */
+  /** Подписанный ответ объекта или замечания (направлен или принят). */
   reply?: Reply;
+  /** Последний ответ возвращён на доработку: объект отвечает повторно. */
+  returned?: Reply;
   /** Срок замечаний к проекту решения истёк. */
   expired: boolean;
   /** Получен окончательный ответ: ответы и замечания больше не принимаются. */
@@ -158,10 +183,12 @@ export interface ReviewState {
 export function reviewState(d: CabinetDocument, finalReceived: boolean, today: string): ReviewState {
   const isRequest = d.kind === "commission-request";
   const actionable = isRequest || d.kind === "draft-decision";
-  const reply = allReplies(d).at(-1);
+  const last = allReplies(d).at(-1);
+  const returned = last?.status === "returned" ? last : undefined;
+  const reply = returned ? undefined : last;
   const deadline = d.action?.deadline ?? null;
   const expired = d.kind === "draft-decision" && !reply
     && ((!!deadline && deadline < today) || (!!d.action?.closed && !finalReceived));
   const canAct = actionable && !!d.action && !d.action.closed && !reply && !expired && !finalReceived;
-  return { isRequest, reply, expired, finalReceived, canAct };
+  return { isRequest, reply, returned, expired, finalReceived, canAct };
 }

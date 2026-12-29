@@ -4,9 +4,10 @@ import * as api from "../api";
 import { ComplaintStatusTag, Empty } from "../components/common";
 import { ComplaintPreview } from "../components/ComplaintPaper";
 import { ReviewPanel } from "../components/ReviewDocuments";
-import { baseFilters, findComplaint, reviewDocuments, useCabinet } from "../context";
+import { appealDue, appealStage, baseFilters, findComplaint, reviewCaseOf, useCabinet } from "../context";
 import { dateText } from "../format";
 import { Icon } from "../icons";
+import type { Inspection } from "../types";
 
 type Tab = "review" | "complaint";
 
@@ -16,16 +17,57 @@ export function ComplaintCardPage() {
   return <ComplaintCard complaintId={complaintId ?? ""} />;
 }
 
+function BackToComplaints() {
+  const { setFilters, t } = useCabinet();
+  return (
+    <div className="detail-top">
+      <Link to="/checks" className="complaint-back text-button reply-link"
+        onClick={() => setFilters({ ...baseFilters(), source: "objections" })}>
+        <Icon name="back" size={14} />{t.complaint.backToComplaints}
+      </Link>
+    </div>
+  );
+}
+
+/** Карточка обращения, которое зарегистрировал рабочий орган (подано не из кабинета): реквизиты обращения и документы
+ *  по рассмотрению с теми же действиями, что у жалобы из кабинета. Подписанной жалобы в кабинете нет — вкладки нет. */
+export function RegisteredAppealCard({ c }: { c: Inspection }) {
+  const { lang, t } = useCabinet();
+  const r = t.review;
+  const due = appealDue(c);
+  return (
+    <div className="complaint-page">
+      <div className="complaint-screen">
+        <BackToComplaints />
+        <section className="panel complaint-summary" aria-labelledby="complaint-details-title">
+          <header className="panel-heading">
+            <div>
+              <p className="complaint-summary-number">№ {c.number}</p>
+              <h2 id="complaint-details-title">{c.title}</h2>
+            </div>
+            <ComplaintStatusTag status={appealStage(c)} />
+          </header>
+          <dl className="facts">
+            <div><dt>{r.registeredOn}</dt><dd>{dateText(c.start, lang)}</dd></div>
+            {c.applicant && <div><dt>{r.reviewDeadline}</dt><dd>{due ? r.due(dateText(due, lang)) : "—"}</dd></div>}
+          </dl>
+        </section>
+      </div>
+      <ReviewPanel reviewCase={c} />
+    </div>
+  );
+}
+
 export function ComplaintCard({ complaintId }: { complaintId: string }) {
   const [params, setParams] = useSearchParams();
-  const { data, complaints, lang, setFilters, t } = useCabinet();
+  const { data, complaints, lang, t } = useCabinet();
   const k = t.complaint;
   const r = t.review;
   if (!complaints) return <Empty title={k.readError} detail={k.unavailableHint} back />;
   const complaint = findComplaint(complaints, complaintId);
   if (!complaint) return <Empty title={k.missing} detail={k.unavailableHint} back />;
   const tab: Tab = params.get("tab") === "complaint" ? "complaint" : "review";
-  const incoming = reviewDocuments(data, complaint).length;
+  const reviewCase = reviewCaseOf(data, complaint);
   const target = complaint.target;
 
   function select(next: Tab) {
@@ -46,12 +88,7 @@ export function ComplaintCard({ complaintId }: { complaintId: string }) {
   return (
     <div className="complaint-page">
       <div className="complaint-screen">
-        <div className="detail-top">
-          <Link to="/checks" className="complaint-back text-button reply-link"
-            onClick={() => setFilters({ ...baseFilters(), source: "objections" })}>
-            <Icon name="back" size={14} />{k.backToComplaints}
-          </Link>
-        </div>
+        <BackToComplaints />
         <section className="panel complaint-summary" aria-labelledby="complaint-details-title">
           <header className="panel-heading">
             <div>
@@ -83,7 +120,7 @@ export function ComplaintCard({ complaintId }: { complaintId: string }) {
       <nav className="case-tabs complaint-card-tabs complaint-screen" role="tablist" aria-label={r.complaintSections} onKeyDown={tabKey}>
         <button id="complaint-card-tab-review" type="button" role="tab" aria-selected={tab === "review"} tabIndex={tab === "review" ? 0 : -1}
           aria-controls="complaint-card-review" onClick={() => select("review")}>
-          {r.reviewDocuments} <span className="counter">{incoming}</span>
+          {r.reviewDocuments} <span className="counter">{reviewCase?.documents.length ?? 0}</span>
         </button>
         <button id="complaint-card-tab-complaint" type="button" role="tab" aria-selected={tab === "complaint"}
           tabIndex={tab === "complaint" ? 0 : -1} aria-controls="complaint-card-complaint" onClick={() => select("complaint")}>
@@ -91,7 +128,7 @@ export function ComplaintCard({ complaintId }: { complaintId: string }) {
         </button>
       </nav>
       <div id="complaint-card-review" role="tabpanel" aria-labelledby="complaint-card-tab-review" hidden={tab !== "review"}>
-        {tab === "review" && <ReviewPanel complaint={complaint} />}
+        {tab === "review" && <ReviewPanel reviewCase={reviewCase} />}
       </div>
       <div id="complaint-card-complaint" role="tabpanel" aria-labelledby="complaint-card-tab-complaint" hidden={tab !== "complaint"}>
         {tab === "complaint" && (

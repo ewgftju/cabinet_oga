@@ -35,7 +35,20 @@ def enqueue(payload: dict) -> OutgoingNotification:
 
 
 def document_link(document) -> str:
-    return f"{settings.APP_BASE_URL.rstrip('/')}/checks/{document.inspection_id}?document={document.id}"
+    """Страница документа в кабинете; документ Апелляционной комиссии по жалобе, поданной из кабинета, —
+    карточка этой жалобы (там отвечают на запрос и направляют замечания)."""
+    base = settings.APP_BASE_URL.rstrip("/")
+    inspection = document.inspection
+    if inspection.source == "objections":
+        from apps.cabinet.models import Complaint, ComplaintStatus
+
+        complaint = Complaint.objects.filter(
+            recipient_id=inspection.recipient_id, status=ComplaintStatus.SUBMITTED,
+            external_id=inspection.source_case_id,
+        ).first()
+        if complaint is not None:
+            return f"{base}/complaints/{complaint.id}"
+    return f"{base}/checks/{document.inspection_id}?document={document.id}"
 
 
 def _context(document) -> dict:

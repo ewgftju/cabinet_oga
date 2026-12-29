@@ -1,14 +1,39 @@
 import { useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import * as api from "../api";
-import { findComplaint, findDocument, reviewDocuments, reviewState, useCabinet } from "../context";
-import { dateText, filesFit, localDay, newId, stampText } from "../format";
+import { caseDocuments, findComplaint, findDocument, isComplaintCase, reviewState, useCabinet } from "../context";
+import { dateText, filesFit, localDay, newId, sizeText, stampText } from "../format";
 import { Icon } from "../icons";
-import type { CabinetDocument, Inspection, Located, SubmittedComplaint } from "../types";
+import type { Attachment, CabinetDocument, Inspection, Located, SubmittedComplaint } from "../types";
 import { Dialog, DialogHeader } from "./Dialog";
+import { FilesField } from "./FilesField";
+import { RichText, RichTextEditor } from "./RichText";
 
 const hasFinal = (c: Inspection, complaint?: SubmittedComplaint) =>
   complaint?.status === "finalReceived" || c.documents.some((d) => d.kind === "final-answer");
+
+/** Файлы карточками: название, размер и кнопка «Скачать» (замечание 17.12.2026). */
+function FileCards({ files, url }: { files: Attachment[]; url: (id: string) => string }) {
+  const { t } = useCabinet();
+  return (
+    <ul className="file-cards">
+      {files.map((file) => (
+        <li key={file.id} className="file-card">
+          <Icon name="attachment" size={18} />
+          <span>{file.filename}<small>{sizeText(file.size)}</small></span>
+          <a className="button outline" href={url(file.id)} download={file.filename} aria-label={`${t.download}: ${file.filename}`}>
+            <Icon name="download" size={15} />{t.download}
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Приложения к документу комиссии (файлы к запросу). */
+export function DocumentFiles({ files }: { files?: Attachment[] }) {
+  return files?.length ? <FileCards files={files} url={api.documentAttachmentUrl} /> : null;
+}
 
 /** Состояние документа по рассмотрению жалобы и подписи к нему. */
 function useReview({ c, d }: Located) {
@@ -20,6 +45,8 @@ function useReview({ c, d }: Located) {
   return {
     ...state,
     complaint,
+    /** Обращение в заголовке окна: жалоба из кабинета или обращение, зарегистрированное рабочим органом. */
+    appeal: complaint ? t.complaint.complaintNumber(complaint.number) : `№ ${c.number}`,
     title: r.kinds[d.kind] ?? d.title,
     replyTitle: state.isRequest ? r.requestReply : r.remarksReply,
     due: deadline ? (state.isRequest ? r.requestDue : r.remarksDue)(dateText(deadline, lang)) : null,
@@ -34,9 +61,10 @@ export function ReviewDocLine({ item, showCase = false }: { item: Located; showC
   const r = t.review;
   const { c, d } = item;
   const review = useReview(item);
-  const { isRequest, reply, expired, canAct, complaint } = review;
-  const waiting = expired || (isRequest && canAct);
+  const { isRequest, reply, returned, expired, canAct, complaint } = review;
+  const waiting = expired || (isRequest && canAct) || (!!returned && canAct);
   const stateLabel = reply ? (isRequest ? r.answerSent : r.remarksSent)
+    : returned && canAct ? (isRequest ? r.answerReturned : r.remarksReturned)
     : expired ? r.remarksExpired : isRequest && canAct ? r.requestPending : r.received;
   return (
     <article className="doc-line">
@@ -49,11 +77,17 @@ export function ReviewDocLine({ item, showCase = false }: { item: Located; showC
           <span>№ {d.number}</span>
           <span>{r.receivedOn(stampText(d.receivedAt ?? d.sentAt, lang))}</span>
         </div>
-        {showCase && c.complaintId && (
-          <Link className="case-ref" to={"/complaints/" + c.complaintId}>
+        {showCase && (
+          <Link className="case-ref" to={c.complaintId ? "/complaints/" + c.complaintId : "/checks/" + c.id}>
             {complaint ? `${t.complaint.complaintNumber(complaint.number)} · ${t.complaint.headings[complaint.target.kind]}`
               : `${c.number} · ${c.title}`}
           </Link>
+        )}
+        {!!d.attachments?.length && (
+          <div className="doc-attachments">
+            <small>{r.documentFiles}</small>
+            <DocumentFiles files={d.attachments} />
+          </div>
         )}
         {canAct && (
           <div className="reply-line">
@@ -62,6 +96,9 @@ export function ReviewDocLine({ item, showCase = false }: { item: Located; showC
             </button>
             {review.due && <small className="pending-text">{review.due}</small>}
           </div>
+        )}
+        {canAct && returned?.reviewReason && (
+          <div className="reply-line"><small className="pending-text">{r.returnedReason(returned.reviewReason)}</small></div>
         )}
         {reply && (
           <div className="reply-line">
@@ -80,17 +117,16 @@ export function ReviewDocLine({ item, showCase = false }: { item: Located; showC
   );
 }
 
-/** Вкладка «Документы по рассмотрению» карточки жалобы. */
-export function ReviewPanel({ complaint }: { complaint: SubmittedComplaint }) {
-  const { data, t } = useCabinet();
-  const documents = reviewDocuments(data, complaint);
-  const reviewCase = data.cases.find((c) => c.documents.some((d) => d.id === documents[0]?.id));
+/** «Документы по рассмотрению» карточки обращения; reviewCase нет — документы ещё не поступали. */
+export function ReviewPanel({ reviewCase }: { reviewCase?: Inspection }) {
+  const { t } = useCabinet();
+  const documents = caseDocuments(reviewCase);
   return (
     <section className="panel complaint-screen">
       <div className="panel-heading">
         <div className="inline"><h2>{t.review.reviewDocuments}</h2><span className="counter">{documents.length}</span></div>
       </div>
-      {(!documents.length || !reviewCase) && <p className="complaint-loading">{t.review.emptyDocuments}</p>}
+      {!documents.length && <p className="complaint-loading">{t.review.emptyDocuments}</p>}
       {reviewCase && documents.map((d) => <ReviewDocLine key={d.id} item={{ c: reviewCase, d }} />)}
     </section>
   );
@@ -103,32 +139,42 @@ const requisites = (d: CabinetDocument, number: (n: string, date: string) => str
 export function ReviewRespondDialog({ id, onClose }: { id: string; onClose: () => void }) {
   const { data } = useCabinet();
   const found = findDocument(data, id);
-  if (!found || !found.c.complaintId) return null;
+  if (!found || !isComplaintCase(found.c)) return null;
   return <RespondForm item={found} onClose={onClose} />;
 }
 
+/** Руководитель объекта для подписи: из последнего ответа комиссии, иначе из жалобы, поданной из кабинета. */
+function lastLeader(cases: Inspection[], complaint?: SubmittedComplaint) {
+  const reply = cases.flatMap((c) => c.documents.flatMap((d) => d.replies)).filter((x) => x.leader)
+    .sort((a, b) => b.at.localeCompare(a.at))[0];
+  return { name: reply?.leader ?? complaint?.leader ?? "", position: reply?.leaderPosition ?? complaint?.leaderPosition ?? "" };
+}
+
 function RespondForm({ item, onClose }: { item: Located; onClose: () => void }) {
-  const { refresh, notify, t, lang } = useCabinet();
+  const { data, refresh, notify, t, lang } = useCabinet();
   const r = t.review;
   const [attemptId] = useState(newId);
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
   const review = useReview(item);
+  const [leader, setLeader] = useState(() => lastLeader(data.cases, review.complaint));
   const { d } = item;
-  const { isRequest, canAct, complaint } = review;
+  const { isRequest, canAct } = review;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (sending.current || !canAct) return;
-    const form = new FormData(event.currentTarget);
-    const text = String(form.get("text") ?? "").trim();
-    const files = form.getAll("files").filter((f): f is File => f instanceof File && !!f.name);
-    if (!text) return setError(isRequest ? r.answerRequired : r.remarksRequired);
+    if (!text.trim()) return setError(isRequest ? r.answerRequired : r.remarksRequired);
+    if (!leader.name.trim() || !leader.position.trim()) return setError(r.leaderRequired);
     if (!filesFit(files)) return setError(t.filesInvalid);
     const body = new FormData();
     body.set("requestId", attemptId);
-    body.set("text", text);
+    body.set("text", text.trim());
+    body.set("leader", leader.name.trim());
+    body.set("leaderPosition", leader.position.trim());
     for (const file of files) body.append("files", file, file.name);
     sending.current = true;
     setBusy(true);
@@ -152,10 +198,7 @@ function RespondForm({ item, onClose }: { item: Located; onClose: () => void }) 
     }
   }
 
-  const sub = [
-    complaint && t.complaint.complaintNumber(complaint.number),
-    `${review.title} ${requisites(d, t.complaint.documentNumber, lang)}`,
-  ].filter(Boolean).join(" · ");
+  const sub = `${review.appeal} · ${review.title} ${requisites(d, t.complaint.documentNumber, lang)}`;
   return (
     <Dialog className="response-modal" onClose={onClose}>
       <DialogHeader title={isRequest ? r.answer : r.sendRemarks} sub={sub} onClose={onClose} />
@@ -163,20 +206,40 @@ function RespondForm({ item, onClose }: { item: Located; onClose: () => void }) 
         {canAct ? (
           <form onSubmit={submit} noValidate>
             {review.due && <p className="reply-note">{review.due}</p>}
+            {review.returned?.reviewReason && (
+              <p className="reply-note returned" role="status">{r.returnedReason(review.returned.reviewReason)}</p>
+            )}
             {d.body?.trim() && (
               <div className="point-context review-source" role="group" aria-label={isRequest ? r.requestText : r.draftText}>
                 <small>{isRequest ? r.requestText : r.draftText}</small>
                 <p>{d.body}</p>
               </div>
             )}
-            <label>
+            {!!d.attachments?.length && (
+              <div className="point-context review-source" role="group" aria-label={r.documentFiles}>
+                <small>{r.documentFiles}</small>
+                <DocumentFiles files={d.attachments} />
+              </div>
+            )}
+            <div className="editor-field">
               <span>{isRequest ? r.answerBody : r.remarksBody}<b aria-hidden="true">*</b></span>
-              <textarea name="text" rows={5} required maxLength={8000} disabled={busy} onChange={() => setError(null)} />
-            </label>
-            <label>
-              <span>{r.attachments} <small>{t.attachmentsHint}</small></span>
-              <input type="file" name="files" multiple disabled={busy} onChange={() => setError(null)} />
-            </label>
+              <RichTextEditor value={text} rows={7} disabled={busy} ariaLabel={isRequest ? r.answerBody : r.remarksBody}
+                onChange={(value) => { setText(value); setError(null); }} />
+            </div>
+            <div className="leader-fields">
+              <label>
+                <span>{r.leaderPosition}<b aria-hidden="true">*</b></span>
+                <input value={leader.position} maxLength={200} disabled={busy}
+                  onChange={(e) => { setLeader({ ...leader, position: e.target.value }); setError(null); }} />
+              </label>
+              <label>
+                <span>{r.leader}<b aria-hidden="true">*</b></span>
+                <input value={leader.name} maxLength={200} disabled={busy}
+                  onChange={(e) => { setLeader({ ...leader, name: e.target.value }); setError(null); }} />
+              </label>
+            </div>
+            <FilesField label={r.attachments} files={files} disabled={busy}
+              onChange={(value) => { setFiles(value); setError(null); }} />
             <div className="form-error" role="alert" hidden={!error}>{error}</div>
             <div className="actions">
               <small>{r.signNote}</small>
@@ -207,8 +270,8 @@ function ReplyView({ item, onClose: close }: { item: Located; onClose: () => voi
   const review = useReview(item);
   const { reply, complaint } = review;
   if (!reply) return null;
-  const sub = [complaint && t.complaint.complaintNumber(complaint.number), `${review.title} № ${item.d.number}`]
-    .filter(Boolean).join(" · ");
+  const sub = `${review.appeal} · ${review.title} № ${item.d.number}`;
+  const number = reply.registrationNumber || (review.isRequest ? "" : item.d.number);
   return (
     <Dialog className="document-modal" onClose={close}>
       <DialogHeader title={review.replyTitle} sub={sub} onClose={close} />
@@ -217,30 +280,28 @@ function ReplyView({ item, onClose: close }: { item: Located; onClose: () => voi
         {reply.signed !== false && <span><Icon name="checkCircle" size={15} /> {r.signed}</span>}
       </div>
       <div className="pdf-pane complaint-print-area review-document-preview">
-        <article className="complaint-paper">
-          <h3>{review.replyTitle}</h3>
-          <p className="complaint-paper-text">{reply.text}</p>
-          <dl className="review-reply-facts">
-            <div><dt>{r.signer}</dt><dd>{reply.actor}</dd></div>
-            <div><dt>{r.signedAt}</dt><dd>{stampText(reply.at, lang)}</dd></div>
-            <div><dt>{r.registrationNumber}</dt><dd>{reply.registrationNumber || "—"}</dd></div>
-            <div><dt>{r.registeredOn}</dt><dd>{reply.registeredOn ? dateText(reply.registeredOn, lang) : "—"}</dd></div>
-          </dl>
-          {reply.attachments.length > 0 && (
-            <>
-              <p><strong>{r.attachments}:</strong></p>
-              <ul className="reply-files">
-                {reply.attachments.map((file) => (
-                  <li key={file.id}>
-                    <a href={api.attachmentUrl(file.id)} download={file.filename}>
-                      <Icon name="download" size={14} /> {file.filename}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
+        <article className="complaint-paper reply-paper">
+          {/* Образцы заказчика 18.12.2026: дата и номер, адресат — ДАВГА, текст, должность и ФИО руководителя. Номер —
+              ответа, присвоенный комиссией (до регистрации графа пуста), у замечаний — проекта решения */}
+          <p className="reply-paper-requisites">
+            <span>{dateText(reply.registeredOn ?? localDay(new Date(reply.at)), lang)}</span><span>№</span><span>{number}</span>
+          </p>
+          <p className="reply-paper-to">{r.addressee}</p>
+          <div className="complaint-paper-text"><RichText text={reply.text} /></div>
+          <footer className="complaint-paper-signature">
+            <strong>{reply.leaderPosition || complaint?.leaderPosition || ""}</strong>
+            <strong>{reply.leader || complaint?.leader || reply.actor}</strong>
+            <p>
+              <span className="reply-paper-stamp">{r.signedStamp(reply.actor, stampText(reply.at, lang))}</span>
+            </p>
+          </footer>
         </article>
+        {reply.attachments.length > 0 && (
+          <div className="reply-attachments">
+            <small>{r.attachments}</small>
+            <FileCards files={reply.attachments} url={api.attachmentUrl} />
+          </div>
+        )}
       </div>
     </Dialog>
   );

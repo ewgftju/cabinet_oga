@@ -36,6 +36,10 @@ export const pendingCount = (c: Inspection) => c.documents.filter((d) => needsRe
 export const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("");
 export const byStart = (a: Inspection, b: Inspection) => b.start.localeCompare(a.start) || b.number.localeCompare(a.number);
 
+/** Размер файла: «240 КБ», «1,2 МБ». */
+export const sizeText = (bytes: number) =>
+  bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} КБ` : `${(bytes / 1024 / 1024).toFixed(1).replace(".", ",")} МБ`;
+
 const MAX_FILE = 8 * 1024 * 1024;
 const MAX_FILES = 10;
 const MAX_TOTAL = 25 * 1024 * 1024;

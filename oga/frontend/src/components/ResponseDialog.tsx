@@ -7,6 +7,7 @@ import type { Reply } from "../types";
 import { DateInput } from "./DateInput";
 import "./dateInput.css";
 import { Dialog, DialogHeader } from "./Dialog";
+import { FilesField } from "./FilesField";
 
 const MAX_FILE = 8 * 1024 * 1024;
 const MAX_FILES = 10;
@@ -32,6 +33,7 @@ export function ResponseDialog({ id, onClose }: { id: string; onClose: () => voi
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [completed, setCompleted] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
   if (!found || !canRespond(found) || !found.d.action) return null;
   const { c, d } = found;
   const action = d.action!;
@@ -51,7 +53,6 @@ export function ResponseDialog({ id, onClose }: { id: string; onClose: () => voi
     e.preventDefault();
     const target = e.currentTarget;
     const fields = target.elements as unknown as Record<string, HTMLInputElement>;
-    const files = Array.from(fields.files.files ?? []);
     const text = fields.text.value.trim();
     if (choices.length && !selected) return setError(action.type === "decision" ? t.decisionRequired : t.replyKindRequired);
     if (textRequired && !text) return setError(action.type === "points" ? t.measuresRequired : t.textRequired);
@@ -76,6 +77,7 @@ export function ResponseDialog({ id, onClose }: { id: string; onClose: () => voi
       await refresh();
       target.reset();
       setCompleted("");
+      setFiles([]);
       setAttemptId(requestId());
       setPointId("");
       setChoice("");
@@ -137,10 +139,8 @@ export function ResponseDialog({ id, onClose }: { id: string; onClose: () => voi
                 <input type="hidden" name="completed" value={completed} />
               </label>
             )}
-            <label>
-              {action.type === "points" ? t.proof : t.attachments} <small>{t.attachmentsHint}</small>
-              <input type="file" name="files" multiple required={action.type === "points"} />
-            </label>
+            <FilesField label={action.type === "points" ? t.proof : t.attachments} files={files} onChange={setFiles}
+              required={action.type === "points"} />
             <div className="form-error" role="alert" hidden={!error}>{error}</div>
             <div className="actions">
               <button type="button" className="button outline" onClick={() => open({ kind: "document", id: d.id })}>{t.toPrint}</button>

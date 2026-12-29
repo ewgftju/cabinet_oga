@@ -40,7 +40,14 @@ rememberLang(startLang);
 
 export function App() {
   const [lang, setLangState] = useState<Lang>(startLang);
-  const t = dictionaries[lang];
+  const rawText = dictionaries[lang];
+  const t = { ...rawText, review: {
+    ...rawText.review,
+    signAndSend: lang==="ru" ? "Подписать и направить" : "Қол қою және жолдау",
+    signNote: lang==="ru" ? "Учебное подписание без ЭЦП. Используйте вымышленные данные." : "ЭЦҚ-сыз оқу режимі.",
+    signed: lang==="ru" ? "Учебная подпись" : "Оқу қолтаңбасы",
+    signedStamp: (actor:string, stamp:string) => [lang==="ru" ? "Учебная подпись" : "Оқу қолтаңбасы", actor, stamp].join(" · ")
+  }};
   const [state, setState] = useState<State>({ phase: "loading" });
   const [modal, setModal] = useState<Modal>(null);
   const [filters, setFilters] = useState<Filters>(baseFilters);

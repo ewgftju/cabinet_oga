@@ -1,0 +1,34 @@
+/* Редактор текста и показ оформления (RichText.tsx); общий с Кабинетом ОГА — цвета через переменные обоих модулей. */
+.rich-text { display: block; overflow-wrap: anywhere; }
+.rich-line { display: block; min-height: 1em; white-space: pre-wrap; }
+.rich-heading { display: block; margin: 0.4em 0 0.2em; font-size: 1.1em; font-weight: 600; }
+.rich-list { margin: 0.25em 0; padding-left: 1.5em; }
+ul.rich-list { list-style: disc; }
+ol.rich-list { list-style: decimal; }
+
+.rich-editor { overflow: hidden; border: 1px solid var(--line, #d9dee5); border-radius: 6px; background: #fff; text-align: left; }
+.rich-editor:focus-within { border-color: var(--blue, #022945); box-shadow: 0 0 0 3px #0229451f; }
+.rich-editor[data-invalid] { border-color: #a13c37; }
+.rich-editor.is-disabled { background: #f4f5f7; }
+.rich-editor.is-full { position: fixed; inset: 16px; z-index: 50; display: flex; flex-direction: column; box-shadow: 0 0 0 100vmax #2a363c80; }
+.rich-editor.is-full .rich-input { flex: 1; max-height: none; }
+
+.rich-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px 6px; border-bottom: 1px solid var(--line-soft, #e8ebef); background: #f7f9fa; }
+.rich-toolbar > button { display: inline-grid; place-items: center; width: 28px; height: 28px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 5px; background: transparent; color: #3b4658; cursor: pointer; }
+.rich-toolbar > button:hover:not(:disabled), .rich-toolbar > button[aria-expanded="true"] { background: #e6ebf2; }
+.rich-toolbar > button[aria-pressed="true"] { background: #dbe3ee; color: var(--blue, #022945); }
+.rich-toolbar > button:focus-visible { outline: 2px solid var(--blue, #022945); outline-offset: -2px; }
+.rich-toolbar > button:disabled { opacity: 0.45; cursor: default; }
+.rich-toolbar > i { width: 1px; height: 18px; margin: 0 4px; background: var(--line, #d9dee5); }
+
+.rich-panel { display: flex; flex-basis: 100%; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 2px 2px; }
+.rich-panel .rich-swatch { width: 24px; height: 24px; min-height: 0; padding: 0; border: 1px solid #b9c3d0; border-radius: 5px; cursor: pointer; }
+.rich-panel input { flex: 1 1 180px; min-width: 0; height: 32px; min-height: 0; }
+.rich-panel > button:not(.rich-swatch) { height: 32px; min-height: 0; padding: 0 12px; border: 1px solid var(--line, #d9dee5); border-radius: 5px; background: #fff; cursor: pointer; }
+
+.rich-input { max-height: 46vh; overflow: auto; padding: 9px 11px; font-size: 14px; font-weight: 400; line-height: 1.5; color: #1a2230; overflow-wrap: anywhere; outline: none; }
+.rich-input:empty::before { content: attr(data-placeholder); color: #8a9aad; }
+.rich-input ul, .rich-input ol { margin: 0.25em 0; padding-left: 1.6em; }
+.rich-input ul { list-style: disc; }
+.rich-input ol { list-style: decimal; }
+.rich-input h3 { margin: 0.4em 0 0.2em; font-family: inherit; font-size: 1.1em; font-weight: 600; }

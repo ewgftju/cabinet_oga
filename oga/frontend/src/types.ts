@@ -51,6 +51,9 @@ export interface Reply {
   /** Ответ подписан ЭЦП представителя (ответ на запрос комиссии, замечания к проекту решения). */
   signed?: boolean;
   registrationNumber?: string | null;
+  /** Руководитель объекта - подпись письма комиссии. */
+  leader?: string;
+  leaderPosition?: string;
   registeredOn?: string | null;
 }
 
@@ -105,6 +108,8 @@ export interface CabinetDocument {
   body?: string;
   /** Когда документ поступил в кабинет. */
   receivedAt?: string;
+  /** Приложения к документу (файлы к запросу Апелляционной комиссии). */
+  attachments?: Attachment[];
   complaint?: DocumentComplaint | null;
   points: Point[];
   action: DocumentAction | null;
@@ -126,6 +131,8 @@ export interface Inspection {
   status: CaseStatus;
   /** Дело направления objections — рассмотрение жалобы, поданной из кабинета. */
   complaintId?: string | null;
+  /** false — обращение подал не этот объект: ему направлен только запрос. */
+  applicant: boolean;
   documents: CabinetDocument[];
 }
 
@@ -136,6 +143,8 @@ export interface Cabinet {
 
 export type ComplaintKind = "result-act" | "prescription";
 export type ComplaintStatus = "filed" | "reviewing" | "finalReceived";
+/** Обращение в «Моих жалобах»; последние три — объект не заявитель и видит только ход своего ответа на запрос. */
+export type AppealStatus = ComplaintStatus | "awaitingReply" | "replySent" | "received";
 export type ComplaintLang = "ru" | "kk";
 
 export interface ComplaintTarget {

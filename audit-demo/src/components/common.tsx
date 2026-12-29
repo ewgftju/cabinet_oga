@@ -1,10 +1,11 @@
+import {mayRespond,directRequest} from "../audit/domain";
 import { labelFor,statusFor } from "../audit/Actions";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { canRespond, isComplaintCase, useCabinet } from "../context";
 import { dateText, idLabel } from "../format";
 import { Icon } from "../icons";
-import type { CaseStatus, ComplaintStatus, Direction, Located } from "../types";
+import type { AppealStatus, CaseStatus, Direction, Located } from "../types";
 import { ReviewDocLine } from "./ReviewDocuments";
 
 export function Tag({ source }: { source: Direction }) {
@@ -17,15 +18,17 @@ export function Status({ value }: { value: CaseStatus }) {
   return <span className={"tag status " + value}><span />{catalog.caseStatuses[value]}</span>;
 }
 
-export type ComplaintStage = "draft" | ComplaintStatus;
+export type ComplaintStage = "draft" | AppealStatus;
 
-const stageTone: Record<ComplaintStage, string> = { draft: "execution", filed: "active", reviewing: "execution", finalReceived: "active" };
+const stageTone: Record<ComplaintStage, string> = { draft: "execution", filed: "active", reviewing: "execution", finalReceived: "active",
+  awaitingReply: "execution", replySent: "active", received: "active" };
 
 /** Общий статус обращения: черновик, направлена, на рассмотрении, получен окончательный ответ. */
 export function ComplaintStatusTag({ status }: { status: ComplaintStage }) {
   const { t } = useCabinet();
   const labels: Record<ComplaintStage, string> = {
     draft: t.complaint.draft, filed: t.complaint.filed, reviewing: t.review.reviewing, finalReceived: t.review.finalReceived,
+    awaitingReply: t.review.awaitingReply, replySent: t.review.replySent, received: t.review.documentReceived,
   };
   return <span className={`tag status complaint-status ${stageTone[status]}`}><span />{labels[status]}</span>;
 }
@@ -94,7 +97,7 @@ export function DocLine({ item, showCase = false, badges, metadataAction }:
           {metadataAction}
         </div>
         {showCase && <Link className="case-ref" to={"/checks/" + c.id}>{c.number} · {c.title}</Link>}
-        {action && d.receipt && (
+        {action && mayRespond(c,d) && (
           <div className="reply-line">
             {/* Ответы по пунктам предписания — в разделе «Исполнение» дела, остальные действия — в окне ответа */}
             {action.type === "points" ? (
@@ -116,9 +119,9 @@ export function DocLine({ item, showCase = false, badges, metadataAction }:
           </div>
         )}
       </div>
-      <div className={"doc-state " + (d.receipt ? "done" : "waiting")}>
-        <Icon name={d.receipt ? "checkCircle" : "clock"} size={15} />
-        <span>{d.receipt ? t.acknowledged : t.awaiting}</span>
+      <div className={"doc-state " + (d.receipt || (directRequest(c,d)&&!action?.pending) ? "done" : "waiting")}>
+        <Icon name={d.receipt || (directRequest(c,d)&&!action?.pending) ? "checkCircle" : "clock"} size={15} />
+        <span>{directRequest(c,d) ? statusFor(d)||'Ожидает ответа' : d.receipt ? t.acknowledged : t.awaiting}</span>
       </div>
     </article>
   );

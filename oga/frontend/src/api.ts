@@ -42,6 +42,7 @@ export const acknowledge = (id: string) => send<Receipt>(`/api/documents/${encod
 export const logout = () => send<{ redirectTo: string }>("/api/auth/logout", "POST");
 export const loginUrl = (target: string) => "/api/auth/keycloak/login?redirect_to=" + encodeURIComponent(target);
 export const attachmentUrl = (id: string) => `/api/attachments/${encodeURIComponent(id)}`;
+export const documentAttachmentUrl = (id: string) => `/api/documents/attachments/${encodeURIComponent(id)}`;
 
 export const sendReply = (id: string, form: FormData) =>
   json<{ id: string }>(`/api/documents/${encodeURIComponent(id)}/replies`, { method: "POST", body: form });

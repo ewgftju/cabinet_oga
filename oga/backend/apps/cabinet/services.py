@@ -25,6 +25,7 @@ from .models import (
     Acknowledgement,
     ActionType,
     Document,
+    DocumentAttachment,
     EventStream,
     Inspection,
     Opening,
@@ -126,7 +127,8 @@ def _case_fields(data) -> dict:
         and _positive(c.get("revision"))
         and start is not None
         and (c.get("end") is None or (end is not None and end >= start))
-        and c.get("status") in catalog.CASE_STATUSES,
+        and c.get("status") in catalog.CASE_STATUSES
+        and isinstance(c.get("applicant", True), bool),
         "case_fields",
     )
     return {
@@ -136,6 +138,7 @@ def _case_fields(data) -> dict:
         "start": start,
         "end": end,
         "status": c["status"],
+        "applicant": c.get("applicant", True),
     }
 
 
@@ -346,6 +349,49 @@ def deliver(source: str, packet) -> dict:
         return {"caseId": str(inspection.id), "documentId": str(created.id), "created": True}
 
 
+def attach_to_document(source: str, data) -> tuple[dict, bool]:
+    """POST /documents/attachments: источник досылает приложение к уже направленной версии документа (файлы к
+    запросу Апелляционной комиссии). Повтор с тем же id и тем же файлом возвращает прежнюю запись."""
+    _require(isinstance(data, dict), "invalid_json")
+    _require(
+        isinstance(data.get("recipient"), str)
+        and _text(data.get("caseId"), 160)
+        and _text(data.get("documentId"), 160)
+        and _positive(data.get("version"))
+        and _text(data.get("id"), 160)
+        and _text(data.get("filename"), 255),
+        "bad_attachment",
+    )
+    raw = _decode(data.get("contentBase64"), ATTACHMENT_LIMIT)
+    digest = _sha256(raw)
+    with transaction.atomic():
+        document = (
+            Document.objects.select_for_update()
+            .filter(
+                inspection__source=source,
+                inspection__recipient_id=data["recipient"],
+                inspection__source_case_id=data["caseId"],
+                source_document_id=data["documentId"],
+                version=data["version"],
+            )
+            .first()
+        )
+        if document is None:
+            raise not_found()
+        prior = DocumentAttachment.objects.filter(document=document, source_id=data["id"]).first()
+        if prior is not None:
+            if prior.sha256 != digest:
+                raise Problem(status.HTTP_409_CONFLICT, "attachment_conflict")
+            return {"id": str(prior.id)}, False
+        _require(document.attachments.count() < ATTACHMENTS_MAX, "files_invalid")
+        attachment = DocumentAttachment(document=document, source_id=data["id"],
+                                        filename=data["filename"].strip()[-255:], sha256=digest, size=len(raw))
+        attachment.file.save("attachment", ContentFile(raw), save=False)
+        attachment.save()
+        AuditLogger.business(action="cabinet.document.attachment_delivered", outcome="success", object=document)
+        return {"id": str(attachment.id)}, True
+
+
 def update_case(source: str, packet) -> dict:
     """Обновляет реквизиты и статус уже полученного дела. Нужна увеличенная case.revision."""
     _require(isinstance(packet, dict), "invalid_json")
@@ -481,6 +527,12 @@ def _reply_fields(document: Document, data) -> dict:
     return fields
 
 
+def _leader(data, key: str) -> str:
+    """ФИО или должность руководителя объекта для подписи письма; обязательность проверяет форма кабинета."""
+    value = data.get(key)
+    return value.strip()[:200] if isinstance(value, str) else ""
+
+
 def _fingerprint(fields: dict, files: list[tuple[str, bytes]]) -> str:
     body = {**fields, "completed_on": fields["completed_on"].isoformat() if fields["completed_on"] else None,
             "requested_deadline": fields["requested_deadline"].isoformat() if fields["requested_deadline"] else None,
@@ -501,6 +553,8 @@ def reply_json(reply: Reply) -> dict:
         "signed": bool(reply.signature),
         "registrationNumber": reply.registration_number or None,
         "registeredOn": reply.registered_on.isoformat() if reply.registered_on else None,
+        "leader": reply.leader,
+        "leaderPosition": reply.leader_position,
         "actor": reply.actor_name,
         "at": _stamp(reply.at),
         "status": reply.status,
@@ -519,6 +573,8 @@ def respond(recipient_id: str, document_id, actor: Actor, data, files) -> dict:
     fields = _reply_fields(document, data)
     request_id = data.get("requestId")
     _require(_text(request_id, 100), "retry_response")
+    if _review_kind(document):
+        fields.update(leader=_leader(data, "leader"), leader_position=_leader(data, "leaderPosition"))
     uploads = _uploads(files, required=fields["type"] == "points" and fields["decision"] not in catalog.POINT_ACTIONS)
     fingerprint = _fingerprint(fields, uploads)
     # Ответ на запрос и замечания Апелляционной комиссии подписываются ЭЦП представителя.
@@ -555,7 +611,7 @@ def respond(recipient_id: str, document_id, actor: Actor, data, files) -> dict:
             attachment.save()
         payload = reply_json(reply)
         event = {key: payload[key] for key in ("type", "pointId", "decision", "text", "completed", "pointAction",
-                                               "requestedDeadline", "attachments")}
+                                               "requestedDeadline", "leader", "leaderPosition", "attachments")}
         _publish(document, "reply", {"replyId": payload["id"], "replyType": event.pop("type"), **event,
                                      "actor": actor.name, "actorId": actor.id, "at": payload["at"]})
         AuditLogger.business(action=f"cabinet.reply.{fields['type']}", outcome="success", object=reply,
@@ -572,14 +628,15 @@ def _review_kind(document: Document) -> bool:
 
 
 def review_deadline(document: Document) -> date | None:
-    """Срок ответа объекта. Замечания к проекту решения — 2 рабочих дня со дня его получения,
-    если источник не передал свой срок."""
-    if document.action_deadline or document.kind != catalog.DRAFT_DECISION:
+    """Срок ответа объекта. Замечания к проекту решения Апелляционной комиссии — 2 рабочих дня с даты его
+    поступления в кабинет, день поступления — первый (поступил 14.12 — замечания до 15.12 включительно);
+    срок считает кабинет по своей дате получения. У остальных документов — срок источника."""
+    if document.kind != catalog.DRAFT_DECISION or document.inspection.source != "objections":
         return document.action_deadline
-    if document.inspection.source != "objections" or not document.action_type:
+    if not document.action_type:
         return None
     received = document.received_at.astimezone(ZoneInfo(settings.CABINET_TIME_ZONE)).date()
-    return workdays.add_working_days(received, catalog.REMARKS_WORKING_DAYS)
+    return workdays.nth_working_day(received, catalog.REMARKS_WORKING_DAYS)
 
 
 def _final_received(document: Document) -> bool:
@@ -704,6 +761,15 @@ def attachment_for_source(source: str, attachment_id) -> ReplyAttachment:
     return attachment
 
 
+def document_attachment_for_recipient(recipient_id: str, attachment_id) -> DocumentAttachment:
+    attachment = DocumentAttachment.objects.filter(
+        pk=attachment_id, document__inspection__recipient_id=recipient_id
+    ).first()
+    if attachment is None:
+        raise not_found()
+    return attachment
+
+
 def attachment_for_recipient(recipient_id: str, attachment_id) -> ReplyAttachment:
     attachment = ReplyAttachment.objects.filter(
         pk=attachment_id, reply__document__inspection__recipient_id=recipient_id
@@ -768,7 +834,7 @@ def cabinet_json(recipient: SaqObject, actor: Actor, lang: str = "ru") -> dict:
     documents = list(
         Document.objects.filter(inspection__recipient=recipient)
         .select_related("receipt", "inspection")
-        .prefetch_related("replies__attachments")
+        .prefetch_related("replies__attachments", "attachments")
         .order_by("received_at")
     )
     # Ответы по пунктам относятся к документу, а не к версии: новая версия предписания (продлён срок) не делает
@@ -806,6 +872,9 @@ def cabinet_json(recipient: SaqObject, actor: Actor, lang: str = "ru") -> dict:
                 "receivedAt": _stamp(document.received_at),
                 "issuedOn": document.issued_on.isoformat() if document.issued_on else None,
                 "body": document.body,
+                "attachments": [
+                    {"id": str(a.id), "filename": a.filename, "size": a.size} for a in document.attachments.all()
+                ],
                 "complaint": complaints.document_complaint_json(
                     document, lang, newest[(document.inspection_id, document.source_document_id)] == document.version
                 ),
@@ -828,6 +897,7 @@ def cabinet_json(recipient: SaqObject, actor: Actor, lang: str = "ru") -> dict:
                 "start": c.start.isoformat(),
                 "end": c.end.isoformat() if c.end else None,
                 "status": c.status,
+                "applicant": c.applicant,
                 "complaintId": linked.get(c.source_case_id) if c.source == "objections" else None,
                 "documents": by_case.get(c.id, []),
             }

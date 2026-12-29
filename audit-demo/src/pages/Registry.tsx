@@ -2,10 +2,12 @@ import {current, stateLabels, type AuditDoc} from "../audit/domain";
 import { Fragment } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Banner, ComplaintStatusTag, Empty, Status, Tag, type ComplaintStage } from "../components/common";
-import { baseFilters, isComplaintCase, reviewDocuments, reviewState, useCabinet } from "../context";
+import {
+  appealDue, appealStage, baseFilters, caseDocuments, isComplaintCase, reviewDocuments, reviewState, useCabinet,
+} from "../context";
 import { byStart, dateText, localDay, pendingCount, periodText } from "../format";
 import { Icon, type IconName } from "../icons";
-import type { ComplaintTarget, Inspection, SubmittedComplaint } from "../types";
+import type { CabinetDocument, ComplaintTarget, Inspection } from "../types";
 
 function Stat(props: { icon: IconName; label: string; value: number; tone: string; picked?: boolean; onClick: () => void }) {
   return (
@@ -20,19 +22,24 @@ function Stat(props: { icon: IconName; label: string; value: number; tone: strin
 /** Вкладки направлений одинаковы у всех объектов: пустая вкладка просто без проверок. */
 const TABS = ["all", "vga", "sva", "prof", "objections"] as const;
 const STAGES: ComplaintStage[] = ["draft", "filed", "reviewing", "finalReceived"];
+/** Статусы обращений, где объект — не заявитель: в фильтре — только если такие обращения есть. */
+const REQUEST_STAGES: ComplaintStage[] = ["awaitingReply", "replySent", "received"];
 
-/** Строка «Моих жалоб»: черновик или поданная жалоба. */
+/** Строка «Моих жалоб»: черновик, поданная жалоба или обращение, зарегистрированное рабочим органом. */
 interface ComplaintRow {
   id: string;
-  target: ComplaintTarget;
+  /** Обжалуемый документ; у обращения, зарегистрированного рабочим органом, кабинет его не знает. */
+  target?: ComplaintTarget;
   number?: string;
-  /** Дата подачи; у черновика — последнего сохранения. */
+  /** Дата подачи; у черновика — последнего сохранения, у обращения рабочего органа — регистрации. */
   at: string;
   year: string;
   status: ComplaintStage;
   title: string;
   href: string;
-  complaint?: SubmittedComplaint;
+  dueOn?: string | null;
+  /** Входящие документы по рассмотрению: сама жалоба и ответы заявителя в них не входят. */
+  documents: CabinetDocument[];
 }
 
 export function Registry() {
@@ -40,7 +47,7 @@ export function Registry() {
   const navigate = useNavigate();
   const k = t.complaint;
   const r = t.review;
-  // Дела рассмотрения жалоб в общем реестре не показываются: они представлены самими жалобами
+  // Обращения в Апелляционную комиссию в общем реестре не показываются: они стоят в «Моих жалобах»
   const cases = data.cases.filter((c) => !isComplaintCase(c));
   const appeals = filters.source === "objections";
   const q = filters.q.toLocaleLowerCase("ru").trim();
@@ -49,41 +56,45 @@ export function Registry() {
       (c) =>
         (filters.source === "all" || filters.source === c.source) &&
         (filters.year === "all" || c.start.startsWith(filters.year)) &&
-        // На вкладке «Апелляционная комиссия» фильтр статуса относится к жалобам
-        (appeals ? filters.status === "all"
-          : filters.status === "all" || (filters.status === "open" ? c.status !== "closed" : c.status === filters.status)) &&
+        (filters.status === "all" || (filters.status === "open" ? c.status !== "closed" : c.status === filters.status)) &&
         (!q || (c.number + " " + c.title).toLocaleLowerCase("ru").includes(q)),
     )
     .sort(byStart);
 
   const objections = cases.flatMap(c=>c.documents.map(doc=>({c,doc,a:current(doc as AuditDoc,"appeal")})))
     .filter(({a,c,doc})=>a&&(filters.year==="all"||a.at.startsWith(filters.year))
-      &&(filters.status==="all"||filters.status===({registered:"filed",draft:"draft",signed:"draft",sent:"reviewing",accepted:"finalReceived",returned:"draft",closed:"finalReceived"})[a.stage])
+      &&(filters.status==="all"||filters.status===({delivered:"filed",partial:"filed",registered:"filed",draft:"draft",signed:"draft",sent:"reviewing",accepted:"finalReceived",returned:"draft",closed:"finalReceived"})[a.stage])
       &&(!q||(c.title+" "+c.number+" "+doc.number+" возражения").toLowerCase().includes(q)));
   const year = (at: string) => localDay(new Date(at)).slice(0, 4);
   const rows: ComplaintRow[] = [
     ...(complaints?.drafts ?? []).map((draft): ComplaintRow => ({
       id: draft.id, target: draft.target, at: draft.updatedAt, year: year(draft.updatedAt), status: "draft",
-      title: k.draftTitle, href: `/checks/${draft.target.caseId}/complaint/${draft.target.documentId}`,
+      title: k.draftTitle, href: `/checks/${draft.target.caseId}/complaint/${draft.target.documentId}`, documents: [],
     })),
     ...(complaints?.submitted ?? []).map((complaint): ComplaintRow => ({
       id: complaint.id, target: complaint.target, number: complaint.number, at: complaint.submittedAt,
       year: year(complaint.submittedAt), status: complaint.status, title: k.headings[complaint.target.kind],
-      href: `/complaints/${complaint.id}`, complaint,
+      href: `/complaints/${complaint.id}`, dueOn: complaint.dueOn, documents: reviewDocuments(data, complaint),
+    })),
+    // Обращение зарегистрировал рабочий орган (подано не из кабинета): та же строка и та же карточка
+    ...data.cases.filter((c) => isComplaintCase(c) && !c.complaintId).map((c): ComplaintRow => ({
+      id: c.id, number: c.number, at: c.start, year: c.start.slice(0, 4), status: appealStage(c), title: c.title,
+      href: `/checks/${c.id}`, dueOn: appealDue(c), documents: caseDocuments(c),
     })),
   ].sort((a, b) => b.at.localeCompare(a.at) || b.title.localeCompare(a.title));
   const shown = rows.filter((row) =>
     (filters.year === "all" || filters.year === row.year) &&
     (filters.status === "all" || filters.status === row.status) &&
-    (!q || [row.title, row.number, row.target.number, row.target.title, row.target.caseNumber]
+    (!q || [row.title, row.number, row.target?.number, row.target?.title, row.target?.caseNumber]
       .some((value) => value?.toLocaleLowerCase(lang).includes(q))));
 
   const yearsOf = appeals
-    ? [...cases.flatMap(c=>c.documents.map(d=>current(d as AuditDoc,"appeal")?.at.slice(0,4)??"")).filter(Boolean),...rows.map((row) => row.year), ...cases.filter((c) => c.source === "objections").map((c) => c.start.slice(0, 4))]
+    ? [...cases.flatMap(c=>c.documents.map(d=>current(d as AuditDoc,"appeal")?.at.slice(0,4)??"")).filter(Boolean),...rows.map((row) => row.year)]
     : cases.map((c) => c.start.slice(0, 4));
   const years = [...new Set(yearsOf)].sort().reverse();
   const stageLabels: Record<ComplaintStage, string> = {
     draft: k.draft, filed: k.filed, reviewing: r.reviewing, finalReceived: r.finalReceived,
+    awaitingReply: r.awaitingReply, replySent: r.replySent, received: r.documentReceived,
   };
   const set = (patch: Partial<typeof filters>) => setFilters({ ...filters, ...patch });
 
@@ -155,7 +166,7 @@ export function Registry() {
               <option value="all">{t.allStatuses}</option>
               {!appeals && <option value="open">{t.activeChecks}</option>}
               {appeals
-                ? STAGES.map((stage) => <option key={stage} value={stage}>{stageLabels[stage]}</option>)
+                ? [...STAGES, ...REQUEST_STAGES.filter((stage) => rows.some((row) => row.status === stage))].map((stage) => <option key={stage} value={stage}>{stageLabels[stage]}</option>)
                 : Object.entries(catalog.caseStatuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
             </select>
             <Icon name="down" size={13} />
@@ -177,8 +188,8 @@ export function Registry() {
           <button className="button outline" onClick={()=>open({kind:"response",id:doc.id})}>Открыть возражения</button>
         </div>)}
         {appeals ? (
-          objections.length&&!shown.length?null:!complaints ? <Empty title={k.readError} detail={k.unavailableHint} />
-            : shown.length ? <ComplaintTable rows={shown} />
+          shown.length ? <ComplaintTable rows={shown} /> : objections.length ? null
+            : !complaints ? <Empty title={k.readError} detail={k.unavailableHint} />
             : rows.length ? <><Empty title={k.noMatches} detail={t.noMatchesHint} />{reset}</>
             : <Empty title={k.empty} detail={k.emptyHint} />
         ) : filtered.length === 0 ? (
@@ -191,24 +202,13 @@ export function Registry() {
           </>
         ) : <CaseTable cases={filtered} />}
       </section>
-      {appeals && filtered.length > 0 && (
-        <section className="panel registry" aria-labelledby="other-appeals-title">
-          <div className="panel-heading">
-            <div className="inline">
-              <h2 id="other-appeals-title">{t.otherAppeals}</h2>
-              <span className="counter">{filtered.length}</span>
-            </div>
-          </div>
-          <CaseTable cases={filtered} />
-        </section>
-      )}
     </>
   );
 }
 
 /** «Мои жалобы»: обращение, срок рассмотрения, статус и входящие документы по рассмотрению. */
 function ComplaintTable({ rows }: { rows: ComplaintRow[] }) {
-  const { data, t, lang } = useCabinet();
+  const { t, lang } = useCabinet();
   const navigate = useNavigate();
   const k = t.complaint;
   const r = t.review;
@@ -224,10 +224,8 @@ function ComplaintTable({ rows }: { rows: ComplaintRow[] }) {
         </thead>
         <tbody>
           {rows.map((row, index) => {
-            const complaint = row.complaint;
-            // Счётчик — только входящие документы: сама жалоба и ответы заявителя в него не входят
-            const documents = complaint ? reviewDocuments(data, complaint) : [];
-            const final = complaint?.status === "finalReceived" || documents.some((d) => d.kind === "final-answer");
+            const { documents } = row;
+            const final = row.status === "finalReceived" || documents.some((d) => d.kind === "final-answer");
             const open = documents.map((d) => ({ d, state: reviewState(d, final, today) })).filter(({ state }) => state.canAct);
             const requestPending = open.some(({ state }) => state.isRequest);
             const remarksDue = open.find(({ d, state }) => !state.isRequest && d.action?.deadline)?.d.action?.deadline;
@@ -243,14 +241,16 @@ function ComplaintTable({ rows }: { rows: ComplaintRow[] }) {
                     <small className="case-sub">
                       {row.number && <span>№ {row.number}</span>}
                       <span>{dateText(localDay(new Date(row.at)), lang)}</span>
-                      <Link className="case-ref" to={`/checks/${row.target.caseId}?document=${row.target.documentId}`}
-                        onClick={(e) => e.stopPropagation()} title={row.target.title}>
-                        {row.target.number}
-                      </Link>
+                      {row.target && (
+                        <Link className="case-ref" to={`/checks/${row.target.caseId}?document=${row.target.documentId}`}
+                          onClick={(e) => e.stopPropagation()} title={row.target.title}>
+                          {row.target.number}
+                        </Link>
+                      )}
                     </small>
                   </td>
                   <td className="complaint-deadline" data-label={r.reviewDeadline}>
-                    {complaint?.dueOn ? <time dateTime={complaint.dueOn}>{r.due(dateText(complaint.dueOn, lang))}</time> : "—"}
+                    {row.dueOn ? <time dateTime={row.dueOn}>{r.due(dateText(row.dueOn, lang))}</time> : "—"}
                   </td>
                   <td data-label={t.colStatus}><ComplaintStatusTag status={row.status} /></td>
                   <td data-label={r.reviewDocuments}>

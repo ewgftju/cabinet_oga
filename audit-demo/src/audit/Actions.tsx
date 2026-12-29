@@ -3,7 +3,7 @@ import {Dialog, DialogHeader} from '../components/Dialog';
 import {findDocument, useCabinet} from '../context';
 import type {CabinetDocument,Inspection} from '../types';
 import {dateText, stampText} from '../format';
-import {blank, current, dispatch, routeName, stateLabels, today, type Answer,type AuditCase,type AuditDoc, type Line,type Packet} from './domain';
+import {missingBasis,mayRespond,blank, current, dispatch, routeName, stateLabels, today, type Answer,type AuditCase,type AuditDoc, type Line,type Packet} from './domain';
 import {change} from './store';
 
 export function labelFor(item:CabinetDocument){
@@ -42,7 +42,7 @@ function Summary({a,c}:{a:Answer;c:AuditCase}){
     {a.text&&<p>{a.text}</p>}
     <Downloads files={a.files}/>
     {a.rows.map(r=><div key={r.id}><b>{r.text}</b>{r.date&&<p>Дата исполнения — {dateText(r.date,'ru')}</p>}
-      <p>{r.refused?'Отказ — ':''}{r.note}</p><Downloads files={r.files}/></div>)}
+      <p>{r.refused?'Отказ — ':''}{r.note}</p><Downloads files={r.files}/>{r.outcome&&<small>{r.outcome}</small>}</div>)}
     {a.signedAt&&<small>Учебная подпись · {stampText(a.signedAt,'ru')}</small>}
     {a.sentAt&&!a.choice&&<small>Направлено · {stampText(a.sentAt,'ru')}</small>}
     {a.reason&&<div className="audit-note">{a.reason}</div>}
@@ -59,29 +59,32 @@ function Work({c,d,name,onClose}:{c:AuditCase;d:AuditDoc;name:string;onClose:()=
   const {refresh,open,notify}=useCabinet();
   const a=current(d,name), prior=d.history[name]??[], point=d.points.find(p=>p.id===name);
   const decide=d.action?.type==='decision'&&name==='reply', appeal=name==='appeal', measures=name==='measures';
-  const request=d.kind==='request', editable=c.status!=='closed'&&(!a||a.stage==='draft'||(a.stage==='returned'&&!request));
+  const direct=name==='respond'&&c.source==='sva'&&d.kind==='prescription';
+  const blocked=direct?undefined:measures?missingBasis(c):!mayRespond(c,d)?d:undefined;
+  const request=d.kind==='request', editable=c.status!=='closed'&&(!a||a.stage==='draft'||(direct&&a.stage==='delivered')||(a.stage==='returned'&&!request));
   const [error,setError]=useState(''),[busy,setBusy]=useState(false);
-  const [p,setP]=useState<Packet>(()=>a??{...blank(),rows:(request?d.points:point?[point]:[]).map(x=>({id:x.id,text:x.text,note:'',files:[],date:point?today():undefined}))});
+  const [p,setP]=useState<Packet>(()=>direct&&a?.stage==='delivered'?blank():a??{...blank(),rows:(request?d.points:point?[point]:[]).map(x=>({id:x.id,text:x.text,note:'',files:[],date:point?today():undefined}))});
   const patch=(part:Partial<Packet>)=>{setError('');setP({...p,...part})};
   const row=(id:string,v:Partial<Line>)=>patch({rows:p.rows.map(r=>r.id===id?{...r,...v}:r)});
-  const save=async(what:'draft'|'sign'|'send'|'review')=>{
+  const save=async(what:'draft'|'sign'|'send'|'review'|'reopen')=>{
     if(busy)return;
     setBusy(true);setError('');
     try{
       await change(s=>dispatch(s,d.id,name,what,p,a?.id));
       await refresh();
-      notify(what==='review'?'Получен результат рассмотрения':what==='draft'?'Черновик сохранён':
+      notify(what==='reopen'?'Создана новая редакция ответа':what==='review'?'Получен результат рассмотрения':what==='draft'?'Черновик сохранён':
         what==='sign'?decide&&p.choice==='object'&&d.kind==='report'?'Создан проект возражений':'Документ подписан в учебном режиме':appeal?'Возражения направлены в АК':'Отправлено аудитору');
-      if(what==='draft'||(decide&&what==='sign'&&p.choice==='sign'))onClose();
+      if(what==='draft'||(direct&&what==='send')||(decide&&what==='sign'&&p.choice==='sign'))onClose();
     }catch(e){setError((e as Error).message)}finally{setBusy(false)}
   };
   return <Dialog className="audit-dialog" onClose={onClose}>
     <DialogHeader title={routeName(name,d)} sub={c.number+' · '+d.title+' № '+d.number} onClose={onClose}/>
     <div className="audit-form">
-      {!d.receipt?<div className="audit-note">Откройте печатную форму и подтвердите ознакомление.</div>:<>
+      {blocked?<div className="audit-note">Сначала подтвердите ознакомление с документом «{blocked.title}» № {blocked.number}.</div>:<>
         {appeal&&<div className="audit-note">Отчёт подписан с возражениями. Получатель — Апелляционная комиссия.
           <details><summary>Решение по отчёту</summary><Summary a={current(d)!} c={c}/></details></div>}
-        {measures&&<div className="audit-note">Получатель — {c.issuer}. Ответ относится к заключению и решению этого дела. Сведения по отдельным пунктам доступны на вкладке «Исполнение».</div>}
+        {direct&&<div className="audit-note">В СВА можно направить текст или файл по предписанию. Сведения по пунктам и подписанный ответ о принятых мерах оформляются отдельно.</div>}
+        {measures&&<div className="audit-note">Получатель — {c.issuer}. Основания — {c.documents.filter(x=>['conclusion','prescription'].includes(x.kind)).map(x=>x.title+' № '+x.number+' (версия '+x.version+')').join(', ')}. Сведения по отдельным пунктам доступны на вкладке «Исполнение».</div>}
         {point&&<div className="audit-note">{point.text}. Срок до {dateText(point.deadline,'ru')}.</div>}
         {prior.filter(x=>x.stage!=='draft').map(x=><Summary c={c} a={x} key={x.id}/>)}
         {editable&&<>
@@ -100,7 +103,7 @@ function Work({c,d,name,onClose}:{c:AuditCase;d:AuditDoc;name:string;onClose:()=
             {!r.refused&&<Upload label={c.cross?'Документы':'Документы по пункту *'} files={r.files} set={files=>row(r.id,{files})}/>}
           </fieldset>)}
           {!request&&<>
-            <label>{decide?(p.choice==='object'?'Обоснование *':'Комментарий'):appeal?'Доводы по оспариваемым пунктам *':'Принятые меры *'}
+            <label>{direct?'Текст ответа':decide?(p.choice==='object'?'Обоснование *':'Комментарий'):appeal?'Доводы по оспариваемым пунктам *':'Принятые меры *'}
               <textarea rows={4} value={p.text} onChange={e=>patch({text:e.target.value})}/></label>
             {point&&<label>Дата исполнения *<input type="date" max={today()} min={d.sentAt.slice(0,10)} value={p.rows[0]?.date??''} onChange={e=>row(point.id,{date:e.target.value})}/></label>}
             {(!decide||p.choice==='object')&&<Upload label={'Подтверждающие документы'+(point?' *':'')} files={p.files} set={files=>patch({files})}/>}
@@ -108,17 +111,19 @@ function Work({c,d,name,onClose}:{c:AuditCase;d:AuditDoc;name:string;onClose:()=
           <small>До 10 файлов по 8 МБ, всего до 25 МБ. Используйте только учебные материалы.</small>
           {(decide||appeal||measures)&&<small>Учебное подписание без ЭЦП. Отправка выполняется только внутри этого стенда.</small>}
         </>}
+        {request&&c.cross&&editable&&<div className="audit-note">По встречному требованию достаточно текста или файла. Для отказа укажите обоснование.</div>}
         {a?.stage==='sent'&&<div className="audit-note">Документ направлен. При обновлении статуса стенд имитирует ответ {appeal?'Апелляционной комиссии':'аудитора'}.</div>}
-        {a?.stage==='signed'&&<div className="audit-note">Подписанная редакция готова к отправке. Изменение содержания недоступно.</div>}
+        {a?.stage==='signed'&&<div className="audit-note">Подписанная редакция готова к отправке. {measures?'Для изменений создайте новую редакцию и подпишите её повторно.':'Изменение содержания недоступно.'}</div>}
       </>}
     </div>
     <footer className="audit-footer">
       {error&&<div className="audit-error" role="alert">{error}</div>}
       <button type="button" className="button outline" onClick={onClose}>Закрыть</button>
-      {!d.receipt?<button className="button primary" onClick={()=>open({kind:'document',id:d.id})}>Открыть документ</button>:
+      {measures&&a?.stage==='signed'&&!blocked&&<button className="button outline" disabled={busy} onClick={()=>save('reopen')}>Редактировать</button>}
+      {blocked?<button className="button primary" onClick={()=>open({kind:'document',id:blocked.id})}>Открыть документ</button>:
         editable?<>{!decide&&<button className="button outline" disabled={busy} onClick={()=>save('draft')}>Сохранить черновик</button>}
           <button className="button primary" disabled={busy} onClick={()=>save(decide||measures||appeal?'sign':'send')}>
-            {decide||measures||appeal?'Подписать':request?'Направить ответ':'Направить аудитору'}</button></>:
+            {decide||measures||appeal?'Подписать':direct?'Направить в СВА':request?'Направить ответ':'Направить аудитору'}</button></>:
         a?.stage==='signed'?<button disabled={busy} className="button primary" onClick={()=>save('send')}>{appeal?'Направить в АК':'Направить аудитору'}</button>:
         a?.stage==='sent'?<button className="button primary" disabled={busy} onClick={()=>save('review')}>Обновить статус</button>:null}
     </footer>
@@ -128,6 +133,10 @@ export function AuditExecution({item}:{item:Inspection}){
   const c=item as AuditCase,{open}=useCabinet();
   const d=c.documents.find(x=>x.kind==='prescription')!, conclusion=c.documents.find(x=>x.kind==='conclusion');
   return <section className="panel"><div className="panel-heading"><h2>{d.title} № {d.number}</h2></div>
+    {c.source==='sva'&&(c.status!=='closed'||current(d,'respond'))&&<div className="audit-section audit-row">
+      <div><strong>Ответ на предписание СВА</strong><p>{current(d,'respond')?stateLabels[current(d,'respond')!.stage]:'Текст или файл по предписанию в целом'}</p></div>
+      <button className="button outline" onClick={()=>open({kind:'response',id:d.id,taskKey:'respond'})}>{current(d,'respond')?'Открыть ответ на предписание':'Предоставить ответ'}</button>
+    </div>}
     {!d.receipt&&<div className="audit-section"><button className="button primary" onClick={()=>open({kind:'document',id:d.id})}>Ознакомиться с документом</button></div>}
     {d.points.map((p,i)=>{
       const a=current(d,p.id);

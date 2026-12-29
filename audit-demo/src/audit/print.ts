@@ -31,7 +31,7 @@ export async function pdf(c:AuditCase,d:AuditDoc){
   block(c.issuer,14,true);block(d.title,19,true);
   block('№ '+d.number+' от '+dateText(d.sentAt,'ru')+'     ·     Версия '+d.version,13,true);y-=20;
   block('Получатель — ГУ «Управление городской инфраструктуры»\nБИН 000000001001, г. Астана');
-  block(c.title+'\nПериод проведения с '+dateText(c.start,'ru')+' по '+dateText(c.end!,'ru'));y-=10;
+  block(c.title+'\n'+(c.source==='objections'?'Дата регистрации обращения — '+dateText(c.start,'ru'):'Период проведения с '+dateText(c.start,'ru')+(c.end?' по '+dateText(c.end,'ru'):'')));y-=10;
   block(d.detail);
   d.points.forEach((p,i)=>block((i+1)+'. '+p.text+'. Срок до '+dateText(d.kind==='request'?d.action!.deadline!:p.deadline,'ru')+'.'));
   y-=20;block(d.basis,12);

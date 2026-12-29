@@ -1,6 +1,16 @@
 from django.contrib import admin
 
-from .models import Acknowledgement, Complaint, Document, Inspection, Opening, Reply, ReplyAttachment, SourceEvent
+from .models import (
+    Acknowledgement,
+    Complaint,
+    Document,
+    DocumentAttachment,
+    Inspection,
+    Opening,
+    Reply,
+    ReplyAttachment,
+    SourceEvent,
+)
 
 
 class ReadOnlyAdmin(admin.ModelAdmin):
@@ -23,8 +33,20 @@ class InspectionAdmin(ReadOnlyAdmin):
     search_fields = ("number", "title", "recipient__id", "recipient__name", "source_case_id")
 
 
+class DocumentAttachmentInline(admin.TabularInline):
+    model = DocumentAttachment
+    fields = ("filename", "size", "sha256", "source_id", "received_at")
+    readonly_fields = fields
+    extra = 0
+    can_delete = False
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(Document)
 class DocumentAdmin(ReadOnlyAdmin):
+    inlines = [DocumentAttachmentInline]
     list_display = ("number", "kind", "version", "action_type", "inspection", "sent_at")
     list_filter = ("inspection__source", "kind")
     search_fields = ("number", "source_document_id", "inspection__number")

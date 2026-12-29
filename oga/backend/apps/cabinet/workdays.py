@@ -34,6 +34,15 @@ def add_working_days(start: date, count: int) -> date:
     return day
 
 
+def nth_working_day(start: date, count: int) -> date:
+    """count-й рабочий день срока, который начинается в день start: сам start — первый, если он рабочий
+    (иначе первый — ближайший следующий рабочий день)."""
+    day = start
+    while not is_working_day(day):
+        day += timedelta(days=1)
+    return add_working_days(day, count - 1)
+
+
 def add_months(start: date, months: int) -> date:
     """То же число через months месяцев; если такого числа в месяце нет — последний день месяца."""
     index = start.month - 1 + months

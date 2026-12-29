@@ -8,6 +8,7 @@ from .views import (
     ComplaintFileView,
     ComplaintOriginalView,
     ComplaintsView,
+    DocumentAttachmentView,
     DocumentComplaintView,
     DocumentPdfView,
     RepliesView,
@@ -23,5 +24,6 @@ urlpatterns = [
     path("complaints", ComplaintsView.as_view(), name="complaints"),
     path("complaints/files/<uuid:pk>", ComplaintFileView.as_view(), name="complaint-file"),
     path("complaints/<uuid:pk>/original", ComplaintOriginalView.as_view(), name="complaint-original"),
+    path("documents/attachments/<uuid:pk>", DocumentAttachmentView.as_view(), name="document-attachment"),
     path("attachments/<uuid:pk>", AttachmentView.as_view(), name="attachment"),
 ]

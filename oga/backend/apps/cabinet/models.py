@@ -15,6 +15,10 @@ def _attachment_path(instance, filename):
     return f"replies/{instance.reply.document_id}/{uuid.uuid4().hex}"
 
 
+def _document_attachment_path(instance, filename):
+    return f"prints/{instance.document.inspection_id}/attachments/{uuid.uuid4().hex}"
+
+
 def _complaint_file_path(instance, filename):
     return f"complaints/{instance.ground.complaint_id}/{uuid.uuid4().hex}"
 
@@ -41,6 +45,8 @@ class Inspection(models.Model):
     status = models.CharField(max_length=16, choices=catalog.ru(catalog.CASE_STATUSES))
     sector = models.CharField(max_length=16)
     category = models.CharField(max_length=8, blank=True)
+    # False — объекту направлен запрос по чужому обращению: рассмотрение обращения он не видит
+    applicant = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -112,6 +118,31 @@ class Document(models.Model):
         return catalog.document_title(self.inspection.source, self.kind, lang) or self.kind
 
 
+class DocumentAttachment(models.Model):
+    """Приложение к направленной версии документа (файлы к запросу Апелляционной комиссии): источник досылает
+    его после доставки версии (POST /documents/attachments), source_id — его идентификатор у источника."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    document = models.ForeignKey(Document, on_delete=models.PROTECT, related_name="attachments")
+    source_id = models.CharField(max_length=160)
+    filename = models.CharField(max_length=255)
+    file = models.FileField(upload_to=_document_attachment_path, max_length=255)
+    sha256 = models.CharField(max_length=64)
+    size = models.PositiveIntegerField()
+    received_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "приложение к документу"
+        verbose_name_plural = "приложения к документам"
+        ordering = ["document", "received_at", "filename"]
+        constraints = [
+            models.UniqueConstraint(fields=["document", "source_id"], name="unique_document_attachment"),
+        ]
+
+    def __str__(self) -> str:
+        return self.filename
+
+
 class Acknowledgement(models.Model):
     """Одна отметка на версию документа: документ уже принадлежит одному объекту, значит и на объект."""
 
@@ -175,6 +206,9 @@ class Reply(models.Model):
     signature = models.CharField(max_length=160, blank=True)
     registration_number = models.CharField(max_length=100, blank=True)
     registered_on = models.DateField(null=True, blank=True)
+    # Руководитель объекта - в подпись письма Апелляционной комиссии (ответ на запрос, замечания к проекту решения)
+    leader = models.CharField(max_length=200, blank=True)
+    leader_position = models.CharField(max_length=200, blank=True)
     fingerprint = models.CharField(max_length=64)
     status = models.CharField(max_length=16, choices=ReplyStatus.choices, default=ReplyStatus.SUBMITTED)
     review_reason = models.TextField(blank=True)

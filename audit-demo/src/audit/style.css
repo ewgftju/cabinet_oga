@@ -1,0 +1,51 @@
+.audit-dialog {width:min(790px,95vw);max-height:92dvh}
+.audit-dialog[open]{display:flex;flex-direction:column}
+.audit-dialog .dialog-head{flex:none}
+.audit-form,.audit-section,.audit-summary{display:grid;gap:14px;background:white;padding:22px 24px;line-height:1.45;overflow-wrap:anywhere}
+.audit-section{border-bottom:1px solid var(--line-soft);gap:9px}
+.audit-form{min-height:0;overflow-y:auto}
+.audit-form p,.audit-section p,.audit-form small,.audit-section small{margin:0;white-space:pre-wrap}
+.audit-form small,.audit-section p,.audit-section small{color:var(--muted);font-size:13px}
+.audit-form fieldset,.audit-summary{min-width:0;border:1px solid var(--line);border-radius:10px;padding:15px 16px;display:grid;gap:10px}
+.audit-form legend{padding:0 6px;font-weight:600;max-width:100%;line-height:1.5}
+.audit-form label{font-size:14px;display:grid;gap:7px;font-weight:500}
+.audit-form textarea{resize:vertical;min-height:56px;font-weight:400}
+.audit-form .audit-option{display:flex;align-items:flex-start;gap:9px;cursor:pointer}
+.audit-form input:is([type=radio],[type=checkbox]){margin:3px 0;width:16px;height:16px;flex:none;accent-color:var(--blue)}
+.audit-form input[type=file]{font-size:13px;font-weight:400}
+.audit-form input::file-selector-button{border:0;border-radius:5px;background:var(--soft);color:var(--blue);padding:6px 12px;cursor:pointer;margin-right:10px}
+.audit-row,.audit-options,.audit-file,.audit-footer{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+.audit-row>div:first-child{flex:1 1 260px}
+.audit-options{justify-content:flex-start;gap:20px}
+.audit-file,.audit-files{font-size:13px;margin-top:5px}
+.audit-files{display:grid;justify-content:start;gap:5px}
+.audit-footer{background:white;padding:16px 22px;border-top:1px solid var(--line);justify-content:flex-end}
+.audit-error,.audit-note{background:#f3f6fb;border-radius:7px;color:var(--brand);padding:11px 14px;line-height:1.5;font-size:14px}
+.audit-error{background:#fff2ed;color:#a43119;flex-basis:100%}
+.audit-note summary{cursor:pointer;font-weight:600}
+.audit-note details{margin-top:6px}
+.audit-summary{background:#fafbfc}
+.audit-summary p{padding-top:4px}
+.audit-demo{font-size:11px;letter-spacing:.03em;font-weight:600;background:#f8efe4;color:#805024;border-radius:6px;padding:3px 8px;white-space:nowrap}
+.case-tabs{overflow-x:auto}
+.case-tabs button{white-space:nowrap}
+.doc-line .reply-line{flex-wrap:wrap}
+.doc-line .reply-line small{font-size:12px}
+.audit-section .button{justify-self:start}
+.audit-section.actions{display:flex;flex-wrap:wrap;justify-content:flex-start}
+.audit-section+.audit-section{margin-top:0}
+.audit-section strong{line-height:1.5}
+@media(max-width:760px){.audit-form,.audit-section,.audit-footer{padding:14px}.audit-dialog{max-width:96vw}
+.audit-demo{font-size:10px;padding:1px 4px}.audit-footer .button{flex:1 1 auto}.audit-dialog .dialog-head{padding:12px}.audit-dialog .dialog-head h2{font-size:16px;line-height:1.3}
+.audit-dialog .dialog-head p{font-size:11px}.audit-dialog .audit-form fieldset{padding:10px}.doc-footer .actions{flex-wrap:wrap}}
+
+.file-pick{position:relative;display:inline-flex;justify-self:start;align-items:center;border:1px solid var(--blue-line);border-radius:6px;overflow:hidden;padding:7px 13px;color:var(--blue);background:#fff;font-weight:600;font-size:13px}
+.file-pick input{position:absolute;opacity:0;inset:0;height:100%;cursor:pointer}
+.file-pick:focus-within{outline:2px solid var(--accent)}
+
+.audit-paper-scroll{height:100%;overflow:auto;padding:18px;min-height:120px}
+.audit-paper{max-width:760px;min-height:100%;margin:auto;padding:30px 54px;background:white;box-shadow:var(--shadow);font-family:"Times New Roman",serif;font-size:18px;line-height:1.4}
+.audit-paper>div:first-child{font-size:14px;color:var(--muted);padding-bottom:8px;border-bottom:1px solid var(--line)}
+.audit-paper h3,.audit-paper h2{text-align:center;margin:16px 0;font-family:inherit}
+.audit-paper p{white-space:pre-line;margin:18px 0}
+@media(max-width:700px){.audit-paper-scroll{padding:6px}.audit-paper{padding:15px;font-size:16px}.audit-paper h2{font-size:20px}.audit-paper h3{font-size:17px}.audit-paper p{margin:12px 0}.doc-footer{max-height:39dvh;overflow:auto}.viewer-strip{flex-wrap:wrap}}

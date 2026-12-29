@@ -1,0 +1,269 @@
+import type {CabinetDocument, DocumentAction, Inspection, Profile, Receipt, FeedItem} from '../types';
+
+export type Line = {id:string; text:string; refused?:boolean; files:File[]; note:string; date?:string};
+export type Packet = {text:string; files:File[]; rows:Line[]; choice?:string; points?:string[]};
+export type Stage = 'registered'|'draft'|'signed'|'sent'|'returned'|'accepted'|'closed';
+export type Answer = Packet & {id:string; stage:Stage; version:number; at:string; signedAt?:string; sentAt?:string; reason?:string; reviewedAt?:string};
+export type Party = {id:string; name:string; bin:string; date:string; ids:string[]; files:File[];
+  received?:{date:string;files:File[]}; reply?:{date:string;files:File[];text:string}};
+export type AuditDoc = CabinetDocument & {basis:string; detail:string; history:Record<string,Answer[]>; hidden?:boolean};
+export type AuditCase = Omit<Inspection,"documents"> & {documents:AuditDoc[]; cross:boolean; parties:Party[]; none?:string; issues:string[]};
+export type Event = {id:string; at:string; caseId:string; label:string; docId?:string; who:string};
+export type State = {profile:Profile; cases:AuditCase[]; log:Event[]; feed:FeedItem[]};
+export const blank = ():Packet=>({text:'',files:[],rows:[]});
+export const current = (doc:AuditDoc,key='reply')=>doc.history[key]?.at(-1);
+export const now = ()=>new Date().toISOString();
+export const today = (at=now())=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Almaty'}).format(new Date(at));
+export const uid = ()=>crypto.randomUUID();
+export const stateLabels = {registered:'Отказ зарегистрирован',draft:'Черновик',signed:'Подписан',sent:'На рассмотрении',returned:'Возвращён на доработку',accepted:'Принят',closed:'Снят с контроля'};
+const names:Record<string,string>={
+  instruction:'Поручение',additional:'Дополнительное поручение',request:'Требование о предоставлении сведений',
+  obstruction:'Акт о воспрепятствовании',report:'Аудиторский отчёт',measurement:'Акт контрольного обмера',
+  conclusion:'Аудиторское заключение',prescription:'Предписание об устранении нарушений',
+  result:'Решение по возражениям',inspection:'Акт обследования',act:'Акт встречного аудита',
+  registry:'Реестр нарушений'
+};
+const issues=['Расхождение в учёте оборудования на сумму 240 000 тенге','Отсутствие подписанного акта сверки по договору № 14'];
+const evidence=['Оборотно-сальдовая ведомость по счёту 2410 за III квартал 2026 года','Договор № 14 и подписанный акт приёмки оборудования'];
+const measures=['Сверить данные инвентаризации и скорректировать учёт оборудования','Оформить акт сверки взаиморасчётов по договору № 14'];
+const rec:Profile = {id:'000000001001',idType:'bin',name:'ГУ «Управление городской инфраструктуры»',sector:'state',region:'г. Астана',category:null,actor:'Айжан Сәрсенова',directions:['vga','sva','objections']};
+export const lookup=(s:State,id:string)=>{
+  const c=s.cases.find(a=>a.documents.some(d=>d.id===id && !d.hidden));
+  const d=c?.documents.find(x=>x.id===id);
+  if(!c||!d) throw Error('Документ недоступен в этом кабинете.');
+  return {c,d};
+};
+export function addLog(s:State,c:AuditCase,label:string,d?:AuditDoc,who=s.profile.actor,at=now()){
+  s.log.unshift({caseId:c.id,docId:d?.id,label,who,at,id:uid()});
+}
+function notify(s:State,c:AuditCase,d:AuditDoc,title:string,at=now()){
+  s.feed.unshift({id:uid(),title,message:c.number+' · '+d.title+' № '+d.number,sender:c.issuer,
+    target_url:'/checks/'+c.id+'?document='+d.id,created_at:at,is_read:false,event_type:'document'});
+}
+function deliver(s:State,c:AuditCase,d:AuditDoc,at=now()){
+  d.hidden=false; d.sentAt=at;
+  addLog(s,c,'Документ поступил в кабинет',d,c.issuer,at);
+  notify(s,c,d,'Поступил документ',at);
+}
+function inspection(source:'vga'|'sva',mode:'start'|'main'|'cross'|'history'):AuditCase{
+  const v=source==='vga', cross=mode==='cross', start=mode==='start', old=mode==='history';
+  const num=({start:41,main:37,cross:28,history:19})[mode]+(v?1:0);
+  const id=source+'-'+num, month=old?'10':cross?'11':'12', from=start?'23':v?'02':'01';
+  const when=(day:number)=>'2026-'+month+'-'+String(day).padStart(2,'0')+'T05:00:00.000Z';
+  const number=(v?'ВГА':'СВА')+'-2026-0'+num;
+  const title=start?(v?'Аудит закупок коммунальной техники':'Аудит расходов на содержание зданий'):
+    cross?'Встречная проверка по договору № 14':old?'Исполнение решений по итогам аудита закупок':
+    v?'Аудит соответствия при закупке оборудования':'Аудит финансовой отчётности за 2026 год';
+  const c:AuditCase={id,number,title,cross,category:null,source,issuer:v?'ДВГА по городу Астана':'Служба внутреннего аудита',
+    start:'2026-'+month+'-'+from,end:when(start?31:27).slice(0,10),status:old?'closed':start||cross?'active':'execution',
+    documents:[],parties:[],issues:cross?[]:issues};
+  function doc(type:string,day:number,basis:string,detail:string,opts:{read?:boolean;hide?:boolean;items?:string[];version?:number;sourceId?:string}={}){
+    const idx=c.documents.length+1, sentAt=when(day), src=opts.sourceId||type;
+    const item:AuditDoc={id:id+'-'+src+'-'+(opts.version||1),sourceId:src,kind:type,title:names[type],basis,detail,history:{},
+      number:'0'+num+'/'+String(idx).padStart(2,'0'),version:opts.version||1,sentAt,hidden:opts.hide,
+      points:(opts.items||[]).map((text,i)=>({text,id:src+'-'+(i+1),deadline:i?'2027-01-29':'2027-01-22'})),
+      replies:[],receipt:opts.read||old?{at:sentAt.replace('05:00','08:30'),actor:rec.actor}:null,action:null};
+    if(type==='conclusion'&&!v)item.title='Отчёт о результатах аудита';
+    if(type==='prescription'&&!v)item.title='Решение об устранении нарушений';
+    if(type==='obstruction'&&cross)item.title='Акт об отказе в доступе';
+    if(type==='act'&&!v)item.title='Отчёт по встречной проверке';
+    const action=(t:DocumentAction['type']):DocumentAction=>({type:t,deadline:t==='decision'?null:'2027-01-22',
+      options:t==='decision'?['sign','sign-with-objections']:[],allowRefusal:type==='request',pending:!old});
+    if(type==='report'||(v&&type==='act'))item.action=action('decision');
+    if(type==='request'||type==='conclusion')item.action=action('reply');
+    if(type==='prescription')item.action=action('points');
+    c.documents.push(item);return item;
+  }
+  doc('instruction',+from,v?'Подтверждено КВГА. Учётная карточка зарегистрирована в ЕР СОП.':'Поручение утверждено руководителем СВА.',
+    'Поручено провести мероприятие «'+title+'». Объекту необходимо подтвердить ознакомление с поручением.',{read:!start&&!cross});
+  doc('additional',start?24:4,v?'Дополнительное поручение зарегистрировано в ЕР СОП.':'Дополнительное поручение утверждено.',
+    'В состав группы включён специалист по бухгалтерскому учёту. Остальные условия поручения сохранены.',{hide:start});
+  if(start||cross){
+    doc('request',start?25:6,'Требование подписано и направлено аудитором.','Представьте подтверждающие материалы по перечисленным пунктам.',
+      {items:cross?[evidence[1]]:evidence,hide:start});
+    doc('obstruction',start?26:8,'Акт составлен и направлен аудитором.',cross?'Зафиксирован отказ в доступе к документам по договору № 14.':'Аудитор зафиксировал непредоставление затребованных сведений.',{hide:start});
+    if(cross){
+      if(v)doc('inspection',9,'Акт направлен аудитором по результатам обследования.','Подтверждено наличие оборудования в помещении склада.');
+      doc('act',12,'Документ утверждён и направлен проверяемой организации.','Проведено сопоставление первичных документов поставщика и покупателя по договору № 14.');
+    }
+    return c;
+  }
+  doc('obstruction',6,'Акт утверждён и направлен аудитором.','По первоначальному требованию в установленный срок не представлены сведения по договору № 11.');
+  doc('measurement',8,'Направлен подписанный акт контрольного обмера.','Проверено наличие 12 единиц оборудования. Фактически установлено 11 единиц.');
+  if(!old){
+    doc('request',9,'Получена первая редакция требования.','Представьте оборотно-сальдовую ведомость.',{items:[evidence[0]],read:true});
+    doc('request',10,'Подписана уточнённая редакция.','Представьте документы по каждому пункту требования.',{version:2,items:evidence});
+  }
+  if(!v)doc('registry',11,'Приложение к направленному аудиторскому отчёту.','Сведения о выявленных нарушениях.\n'+issues.join('\n'));
+  const report=doc('report',12,'Аудиторский отчёт утверждён и направлен объекту.','По итогам проверки установлены следующие нарушения.\n'+issues.map((s,i)=>(i+1)+'. '+s).join('\n'));
+  doc('result',16,'Руководитель апелляции направил решение после рассмотрения возражений.','Возражения рассмотрены. Доводы по указанным пунктам приняты к сведению. Решение направлено объекту для ознакомления.',{hide:!old});
+  const basis=v?'Талон-уведомление зарегистрирован в ЕР СОП.':'Документ утверждён и направлен службой внутреннего аудита.';
+  const conclusion=doc('conclusion',19,basis,'По результатам аудита требуется устранить расхождения в учёте и представить ответ о принятых мерах с подтверждающими материалами.');
+  const order=doc('prescription',20,basis,'По каждому пункту сообщите о принятых мерах и приложите подтверждающие документы.',{items:measures});
+  if(old){
+    const finished=(text:string,day:number,stage:Stage='accepted'):Answer=>({...blank(),id:uid(),text,stage,version:1,at:when(day),signedAt:when(day),sentAt:when(day),reviewedAt:when(day+1)});
+    report.history.reply=[{...finished('К отчёту приложены пояснения по расхождениям в учёте.',13),choice:'object'}];
+    report.history.appeal=[{...finished('Просим учесть повторную инвентаризацию оборудования.',14),points:['0']}];
+    conclusion.history.measures=[finished('Корректировки проведены. Стороны подписали акт сверки.',23)];
+    order.points.forEach(p=>order.history[p.id]=[finished('Мероприятие исполнено. Аудитор подтвердил исполнение.',24,'closed')]);
+    c.none='Права других лиц не затронуты.';
+  }
+  return c;
+}
+export function seed():State{
+  const s:State={profile:rec,cases:[],log:[],feed:[]};
+  for(const source of ['vga','sva'] as const)for(const mode of ['start','main','cross','history'] as const){
+    const c=inspection(source,mode);s.cases.push(c);
+    for(const d of c.documents)if(!d.hidden){
+      addLog(s,c,'Документ поступил в кабинет',d,c.issuer,d.sentAt);
+      if(d.receipt)addLog(s,c,'Подтверждено ознакомление',d,rec.actor,d.receipt.at);
+      else if(!c.documents.some(a=>a.sourceId===d.sourceId&&a.version>d.version))notify(s,c,d,'Поступил документ',d.sentAt);
+    }
+  }
+  s.log.sort((a,b)=>b.at.localeCompare(a.at));s.feed.sort((a,b)=>b.created_at.localeCompare(a.created_at));return s;
+}
+export function actionable(s:State,id:string){
+  const {c,d}=lookup(s,id);
+  if(c.status==='closed'||c.documents.some(x=>!x.hidden&&x.sourceId===d.sourceId&&x.version>d.version))throw Error('Версия доступна только для просмотра.');
+  return {c,d};
+}
+export function acknowledge(s:State,id:string):Receipt{
+  const {c,d}=actionable(s,id);
+  if(d.receipt)return d.receipt;
+  d.receipt={at:now(),actor:s.profile.actor};
+  addLog(s,c,'Подтверждено ознакомление',d);
+  if(d.kind==='instruction')for(const x of c.documents)if(x.hidden&&['additional','request'].includes(x.kind))deliver(s,c,x);
+  return d.receipt;
+}
+
+function check(ok:unknown,message:string):asserts ok {if(!ok)throw Error(message)}
+function files(fs:File[],required=false){
+  check(!required||fs.length,'Приложите подтверждающий файл.');
+  check(fs.length<=10 && fs.every(f=>f.size>0&&f.size<=8388608)&&fs.reduce((n,f)=>n+f.size,0)<=26214400,
+    'Допускается до 10 непустых файлов по 8 МБ, всего до 25 МБ.');
+}
+function validDay(day:string,from='0001-01-01'){
+  const epoch=Date.parse(day);
+  check(day>=from&&day<=today()&&Number.isFinite(epoch)&&new Date(epoch).toISOString().slice(0,10)===day,'Проверьте дату события. Она должна быть не раньше предыдущего события и не позже сегодняшнего дня.');
+}
+export const routeName=(key:string,d:AuditDoc)=>key==='appeal'?'Возражения к аудиторскому отчёту':key==='measures'?'Ответ о принятых мерах':
+  d.kind==='request'?'Ответ на требование':d.action?.type==='decision'?'Подписание документа':'Исполнение пункта '+(d.points.findIndex(p=>p.id===key)+1);
+export function validate(c:AuditCase,d:AuditDoc,key:string,p:Packet){
+  files([...p.files,...p.rows.flatMap(r=>r.files)]);
+  if(key==='appeal'){
+    check(p.points?.length && new Set(p.points).size===p.points.length && p.points.every(i=>c.issues[+i]),'Выберите оспариваемый пункт отчёта.');
+    check(p.text.trim(),'Изложите доводы по оспариваемым пунктам.');
+  }else if(key==='measures'){
+    check(p.text.trim(),'Укажите, какие меры приняты по результатам аудита.');
+  }else if(d.kind==='request'){
+    check(p.rows.length===d.points.length && d.points.every(a=>p.rows.some(r=>r.id===a.id)),'Заполните все пункты требования.');
+    for(const row of p.rows){
+      if(row.refused)check(row.note.trim(),'Укажите причину отказа по каждому отмеченному пункту.');
+      else if(c.cross) check(row.note.trim()||row.files.length,'Добавьте сведения или файл по встречному требованию.');
+      else files(row.files,true);
+    }
+  }else if(d.action?.type==='decision'){
+    check(p.choice==='object'||p.choice==='sign','Выберите вариант подписания.');
+    if(p.choice==='object')check(p.text.trim(),'Укажите обоснование подписания с возражениями.');
+  }else{
+    check(p.text.trim(),'Опишите меры по пункту.');
+    validDay(p.rows[0]?.date||'',d.sentAt.slice(0,10));files(p.files,true);
+  }
+}
+export function basisFor(c:AuditCase,d:AuditDoc){
+  return d.kind==='prescription'?c.documents.find(x=>x.kind==='conclusion'&&!x.hidden)??d:d;
+}
+export function dispatch(s:State,id:string,key:string,task:'draft'|'sign'|'send'|'review',input:Packet,expected?:string){
+  const {c,d}=actionable(s,id), a=current(d,key);
+  check(d.receipt,'Сначала подтвердите ознакомление с документом.');
+  check(a?.id===expected,'Состояние документа изменилось. Откройте его повторно.');
+  const appeal=key==='appeal', measures=key==='measures', decision=key==='reply'&&d.action?.type==='decision';
+  const isPoint=d.kind==='prescription'&&d.points.some(x=>x.id===key);
+  check((appeal&&d.kind==='report'&&current(d)?.choice==='object')||
+    (measures&&basisFor(c,d)===d&&['conclusion','prescription'].includes(d.kind))||decision||isPoint||
+    (key==='reply'&&d.kind==='request'),'Действие недоступно для выбранного документа.');
+  const history=d.history[key]??=[], at=now(), name=routeName(key,d);
+  if(task==='review'){
+    check(a?.stage==='sent'&&!decision,'Ответ уже рассмотрен или ещё не направлен.');
+    // Решение имитирует модуль-источник. Представитель не выбирает результат проверки.
+    const refusal=d.kind==='request'&&a.rows.some(x=>x.refused);
+    const rework=c.source==='sva'&&a.version===1&&!appeal&&!d.sourceId.endsWith("-retry")&&!refusal&&(!isPoint||d.points[0].id===key);
+    a.reviewedAt=at;
+    a.stage=refusal?'registered':rework?'returned':isPoint?'closed':'accepted';
+    if(refusal) {
+      const act=c.documents.find(x=>x.hidden&&x.kind==='obstruction');
+      if(act)deliver(s,c,act);
+      else if(!c.cross){
+        const base=c.documents.find(x=>x.kind==='obstruction')!;
+        const next={...base,id:d.id+'-act',sourceId:d.sourceId+'-act',number:d.number+'-А',receipt:null,history:{},
+          detail:'Зафиксирован отказ по требованию № '+d.number+'. '+a.rows.filter(x=>x.refused).map(x=>x.text+': '+x.note).join(' ')};
+        c.documents.push(next);deliver(s,c,next);
+      }
+      a.reason='Отказ зарегистрирован аудитором. По непредоставленным сведениям учитывается акт.';
+    }else if(rework){
+      a.reason=measures?'Уточните номер и дату распоряжения об устранении нарушений.':
+        isPoint?'Приложите подписанную справку о результатах инвентаризации.':'Требуется подписанная копия по последнему пункту. Подготовлено повторное требование.';
+      if(d.kind==='request'){
+        const p=d.points.at(-1)!;
+        const next:AuditDoc={...d,id:d.id+'-retry',sourceId:d.sourceId+'-retry',number:d.number+'-П',receipt:null,history:{},version:1,
+          basis:'Новое требование по результатам рассмотрения ответа на № '+d.number+'.',detail:'Повторно представьте подписанные документы.',
+          points:[{...p,id:p.id+'-retry'}],action:{...d.action!,pending:true}};
+        c.documents.push(next);deliver(s,c,next);
+      }
+    }
+    if(appeal){
+      const decisionDoc=c.documents.find(x=>x.hidden&&x.kind==='result');
+      if(decisionDoc)deliver(s,c,decisionDoc);
+    }
+    const label=name+' · '+(refusal?'Отказ зарегистрирован':stateLabels[a.stage]);
+    notify(s,c,d,label);addLog(s,c,label+(a.reason?' — '+a.reason:''),d,appeal?'Апелляционная комиссия':c.issuer);
+  }else if(a?.stage==='signed'){
+    check(task==='send'&&(appeal||measures),'Подписанная редакция недоступна для изменения.');
+    a.stage='sent';a.sentAt=at;addLog(s,c,name+(appeal?' направлены в АК':' направлен аудитору'),d);
+  }else{
+    check(!a||a.stage==='draft'||(a.stage==='returned'&&d.kind!=='request'),'Повторное действие недоступно.');
+    const needsSign=appeal||measures||decision;
+    check(task==='draft'||task===(needsSign?'sign':'send'),'Проверьте порядок действий.');
+    check(!decision||task==='sign','Выберите решение.');
+    files([...input.files,...input.rows.flatMap(r=>r.files)]);
+    if(task!=='draft')validate(c,d,key,input);
+    const version=a?.stage==='draft'?a.version:history.length+1;
+    const answer:Answer={...structuredClone(input),id:uid(),at,version,
+      stage:task==='draft'?'draft':decision?'accepted':needsSign?'signed':'sent',
+      signedAt:task==='sign'?at:undefined,sentAt:task==='send'||decision?at:undefined};
+    if(a?.stage==='draft')history.pop();
+    history.push(answer);
+    if(decision&&input.choice==='object'&&d.kind==='report'){
+      d.history.appeal=[{...blank(),id:uid(),text:input.text,files:input.files,at,version:1,stage:'draft'}];
+      addLog(s,c,'Создан проект возражений к отчёту',d);
+    }
+    addLog(s,c,decision?(input.choice==='object'?'Подписано с возражениями':'Подписано без возражений'):
+      name+' · '+stateLabels[answer.stage]+' · версия '+version,d);
+  }
+  const pending=(key:string)=>!current(d,key)||['draft','signed','returned'].includes(current(d,key)!.stage);
+  if(d.action)d.action.pending=d.kind==='prescription'?d.points.some(p=>pending(p.id)):
+    d.kind==='request'?current(d)?.stage==='draft':decision?!!current(d,'appeal'):pending(key);
+}
+export function recordParty(s:State,id:string,mode:'none'|'add'|'receipt'|'position',p:Party,reason:string){
+  const {c,d}=actionable(s,id);
+  check(!c.cross&&d.kind==='report'&&d.receipt,'Сначала ознакомьтесь с аудиторским отчётом.');
+  if(mode==='none'){
+    check(!c.parties.length&&!c.none&&reason.trim(),'Укажите обоснование отсутствия третьих лиц.'); c.none=reason.trim();
+  }else{
+    files(p.files,true);
+    if(mode==='add'){
+      check(p.name.trim()&&p.ids.length&&p.ids.every(x=>c.issues[+x])&&new Set(p.ids).size===p.ids.length,'Укажите третье лицо и выберите пункты реестра.');
+      check(!p.bin||/^\d{12}$/.test(p.bin),'БИН или ИИН должен содержать 12 цифр.');
+      validDay(p.date,today(d.receipt.at));c.parties.push({...p,id:uid()});delete c.none;
+    }else{
+      const row=c.parties.find(x=>x.id===p.id);check(row,'Уведомление не найдено.');
+      if(mode==='receipt'){
+        check(!row.received,'Получение уже зарегистрировано.');validDay(p.date,row.date);row.received={date:p.date,files:p.files};
+      }else{
+        check(row.received&&!row.reply&&reason.trim(),'Зарегистрируйте получение и укажите позицию третьего лица.');
+        validDay(p.date,row.received.date);row.reply={date:p.date,files:p.files,text:reason};
+      }
+    }
+  }
+  addLog(s,c,({none:'Подтверждено отсутствие третьих лиц',add:'Зарегистрировано уведомление третьему лицу',receipt:'Подтверждено получение уведомления',position:'Зарегистрирована позиция третьего лица'})[mode],d);
+}

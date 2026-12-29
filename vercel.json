@@ -1,11 +1,20 @@
 {
   "framework": null,
-  "buildCommand": "npm run build",
+  "installCommand": "npm ci --prefix audit-demo --no-audit --no-fund",
+  "buildCommand": "node audit-demo/build.mjs",
   "outputDirectory": "dist",
-  "headers": [
-    { "source": "/(.*)", "headers": [
-      { "key": "X-Content-Type-Options", "value": "nosniff" },
-      { "key": "Referrer-Policy", "value": "same-origin" }
-    ] }
-  ]
+  "rewrites": [
+    {"source":"/checks", "destination":"/index.html"},
+    {"source":"/checks/:path*", "destination":"/index.html"},
+    {"source":"/inbox", "destination":"/index.html"},
+    {"source":"/profile", "destination":"/index.html"},
+    {"source":"/complaints/:path*", "destination":"/index.html"},
+    {"source":"/legacy", "destination":"/legacy/index.html"}
+  ],
+  "headers":[{"source":"/(.*)","headers":[
+    {"key":"X-Content-Type-Options","value":"nosniff"},
+    {"key":"Referrer-Policy","value":"no-referrer"},
+    {"key":"X-Robots-Tag","value":"noindex, nofollow"},
+    {"key":"Content-Security-Policy","value":"default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; frame-src 'self' blob:; object-src 'self' blob:; style-src 'self' 'unsafe-inline'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"}
+  ]}]
 }

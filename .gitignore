@@ -5,3 +5,11 @@ var/
 .env.*
 *.pem
 *.sqlite*
+
+**/.stage/
+**/__pycache__/
+*.pyc
+*.whl
+*.key
+*.p12
+**/vendor/

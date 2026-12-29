@@ -1,13 +1,14 @@
 {
   "name": "saq-cabinet-oga",
-  "version": "1.0.0",
+  "version": "2.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.13.0" },
+  "engines": { "node": ">=22.18.0" },
   "scripts": {
-    "build": "node scripts/build.mjs",
-    "dev": "node scripts/build.mjs && node server/start.mjs --demo",
+    "build": "node audit-demo/build.mjs",
+    "dev": "npm run build && node audit-demo/node_modules/vite/bin/vite.js preview --outDir dist",
+    "dev:legacy": "node scripts/build.mjs && node server/start.mjs --demo",
     "start": "node server/start.mjs",
-    "test": "node --test"
+    "test": "node --test test/cabinet.test.mjs audit-demo/workflow.test.mjs"
   }
 }

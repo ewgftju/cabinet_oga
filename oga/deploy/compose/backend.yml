@@ -1,0 +1,94 @@
+# Django REST API (Gunicorn) и фоновые воркеры из того же образа.
+# backend при старте ждёт БД, применяет миграции, создаёт таблицу кэша и (если задан) загружает справочник.
+# Standalone:  docker compose -f deploy/compose/backend.yml --env-file /etc/saq/oga.env up -d --build
+
+x-backend-env: &backend-env
+  DJANGO_SETTINGS_MODULE: config.settings.production
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set DJANGO_SECRET_KEY}
+  DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:?Set DJANGO_ALLOWED_HOSTS},backend,oga-backend,127.0.0.1,localhost
+  SAQ_PROXY_PROTO: ${SAQ_PROXY_PROTO:-https}
+  API_SESSION_COOKIE_SECURE: ${API_SESSION_COOKIE_SECURE:-true}
+  DJANGO_SECURE_SSL_REDIRECT: ${DJANGO_SECURE_SSL_REDIRECT:-true}
+  APP_BASE_URL: ${OGA_PUBLIC_URL:?Set OGA_PUBLIC_URL}/
+  GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
+
+  DATABASE_URL: postgres://${SAQ_DB_USER:-saq_oga}:${SAQ_DB_PASSWORD:?Set SAQ_DB_PASSWORD}@${SAQ_DB_HOST:-oga-postgres}:${SAQ_DB_PORT:-5432}/${SAQ_DB_NAME:-saq_cabinet_oga}
+  DATABASE_WAIT_ATTEMPTS: ${DATABASE_WAIT_ATTEMPTS:-90}
+  DATABASE_WAIT_INTERVAL: ${DATABASE_WAIT_INTERVAL:-2}
+
+  MINIO_ENDPOINT_URL: ${MINIO_ENDPOINT_URL:-http://oga-minio:9000}
+  MINIO_ACCESS_KEY: ${MINIO_APP_USER:-saq-oga}
+  MINIO_SECRET_KEY: ${MINIO_APP_PASSWORD:?Set MINIO_APP_PASSWORD}
+  MINIO_BUCKET: ${MINIO_BUCKET:-saq-oga}
+
+  # Вход представителей: realm saq-cabinet SAQ ID, клиент saq-oga
+  KEYCLOAK_ISSUER: ${KEYCLOAK_ISSUER:?Set KEYCLOAK_ISSUER}
+  KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-saq-oga}
+  KEYCLOAK_CLIENT_SECRET: ${KEYCLOAK_CLIENT_SECRET:?Set KEYCLOAK_CLIENT_SECRET}
+  KEYCLOAK_REDIRECT_URI: ${OGA_PUBLIC_URL}/api/auth/keycloak/callback
+  KEYCLOAK_POST_LOGOUT_REDIRECT_URI: ${KEYCLOAK_POST_LOGOUT_REDIRECT_URI:-${OGA_PUBLIC_URL}/}
+  KEYCLOAK_INTERNAL_URL: ${KEYCLOAK_INTERNAL_URL:-}
+  OGA_OBJECT_CLAIM: ${OGA_OBJECT_CLAIM:-preferred_username}
+  # Служебные токены (realm saq): модули-источники -> кабинет и кабинет -> saq-notifications
+  KEYCLOAK_PUBLIC_URL: ${KEYCLOAK_PUBLIC_URL:?Set KEYCLOAK_PUBLIC_URL}
+  OGA_SERVICE_CLIENTS: ${OGA_SERVICE_CLIENTS:-saq-evga=vga,saq-sva=sva,saq-prof=prof,saq-sur=sur,saq-objections=objections}
+
+  # saq-notifications: «Поступил документ» и лента в кабинете. Пусто — выключено
+  SAQ_NOTIFICATIONS_URL: ${SAQ_NOTIFICATIONS_URL:-}
+
+  # Модуль «Возражения»: приём подписанных жалоб объекта (служебный токен saq-oga, realm saq)
+  OBJECTIONS_API_URL: ${OBJECTIONS_API_URL:-http://objections-backend:8000/api/integration/v1}
+
+  OGA_DIRECTORY_FILE: ${OGA_DIRECTORY_FILE:-}
+
+x-worker: &worker
+  image: ${COMPOSE_PROJECT_NAME:-saq-oga}-backend
+  entrypoint: []
+  restart: unless-stopped
+  environment: *backend-env
+  networks: [default, saq]
+  depends_on:
+    backend:
+      condition: service_healthy
+
+services:
+  backend:
+    build:
+      context: ../../backend
+    # Явное имя образа: из него же запускаются воркеры
+    image: ${COMPOSE_PROJECT_NAME:-saq-oga}-backend
+    restart: unless-stopped
+    ports:
+      # На одном хосте достаточно 127.0.0.1. При фронте на другом хосте — внутренний IP для nginx-хоста.
+      - "${BACKEND_BIND_ADDRESS:-127.0.0.1}:${BACKEND_PORT:-8010}:8000"
+    environment: *backend-env
+    volumes:
+      - ${OGA_DIRECTORY_DIR:-../directory}:/etc/saq-oga:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, urllib.request; request = urllib.request.Request('http://127.0.0.1:8000/api/health/', headers={'X-Forwarded-Proto': os.environ['SAQ_PROXY_PROTO']}); urllib.request.urlopen(request, timeout=5).read()"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    networks:
+      default: {}
+      saq:
+        aliases: [oga-backend]
+
+  # Фоновые циклы в одном процессе (manage.py run_workers: каждый в своём потоке, Django в памяти один раз):
+  # ежечасная очистка истёкших сессий и незавершённых входов; доставка outbox в saq-notifications — только при
+  # SAQ_NOTIFICATIONS_URL. Упавший цикл перезапускается через 30 с
+  backend-worker:
+    <<: *worker
+    command:
+      - python
+      - manage.py
+      - run_workers
+      - housekeeping --interval 3600
+      - ${SAQ_NOTIFICATIONS_URL:+deliver_notifications}
+
+# Сеть платформы SAQ (saq-platform/infra): SAQ ID, saq-notifications и модули-источники
+networks:
+  saq:
+    external: true
+    name: saq-net

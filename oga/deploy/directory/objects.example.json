@@ -1,0 +1,8 @@
+{
+  "objects": [
+    {"id": "000000000101", "idType": "bin", "sector": "state", "name": "Пример учреждения", "region": "г. Астана"},
+    {"id": "000000000102", "idType": "bin", "sector": "quasi", "name": "Пример квазигосударственной организации"},
+    {"id": "000000000103", "idType": "bin", "sector": "private", "category": "АО", "name": "Пример аудиторской организации"},
+    {"id": "000000000105", "idType": "iin", "sector": "private", "category": "ОЦ", "name": "Пример оценщика"}
+  ]
+}

@@ -1,0 +1,34 @@
+# Резервное копирование: pg_dump базы и зеркало bucket MinIO в наборы с контрольными суммами.
+# Запускается на отдельном backup-хосте или рядом со стеком.
+# Standalone:  docker compose -f deploy/compose/backup.yml --env-file /etc/saq/oga-backup.env up -d --build
+# Каталог BACKUP_ROOT должен содержать файл .saq-storage-ready (защита от записи в несмонтированный диск).
+
+services:
+  backup:
+    build:
+      context: ../backup
+    restart: unless-stopped
+    # В общем стеке включается COMPOSE_PROFILES=backup
+    profiles: ["backup"]
+    environment:
+      BACKUP_DB_HOST: ${BACKUP_DB_HOST:-postgres}
+      BACKUP_DB_PORT: ${BACKUP_DB_PORT:-5432}
+      BACKUP_DB_USER: ${BACKUP_DB_USER:-saq_oga_backup}
+      BACKUP_DB_PASSWORD: ${BACKUP_DB_PASSWORD:-}
+      SAQ_DB_NAME: ${SAQ_DB_NAME:-saq_cabinet_oga}
+      MINIO_ENDPOINT_URL: ${BACKUP_MINIO_ENDPOINT_URL:-http://minio:9000}
+      MINIO_ACCESS_KEY: ${BACKUP_MINIO_ACCESS_KEY:-}
+      MINIO_SECRET_KEY: ${BACKUP_MINIO_SECRET_KEY:-}
+      MINIO_BUCKET: ${MINIO_BUCKET:-saq-oga}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+      BACKUP_MAX_AGE_SECONDS: ${BACKUP_MAX_AGE_SECONDS:-129600}
+      BACKUP_RUN_ONCE: ${BACKUP_RUN_ONCE:-false}
+    volumes:
+      - ${BACKUP_ROOT:-/srv/saq-oga-backups}:/backups
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /backups/.last-success && test $$(($$(date +%s) - $$(cat /backups/.last-success))) -lt $$BACKUP_MAX_AGE_SECONDS"]
+      interval: 5m
+      timeout: 10s
+      retries: 3
+      start_period: 5m

@@ -1,0 +1,38 @@
+# PostgreSQL 16: база saq_cabinet_oga.
+# Standalone:  docker compose -f deploy/compose/db.yml --env-file /etc/saq/oga.env up -d --build
+
+services:
+  postgres:
+    build:
+      context: ../db
+    restart: unless-stopped
+    networks:
+      default:
+        aliases: [oga-postgres]
+    ports:
+      - "${POSTGRES_BIND_ADDRESS:-127.0.0.1}:${POSTGRES_PORT:-5434}:5432"
+    environment:
+      PGDATA: /var/lib/postgresql/data/pgdata
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: postgres
+      SAQ_DB_NAME: ${SAQ_DB_NAME:-saq_cabinet_oga}
+      SAQ_DB_USER: ${SAQ_DB_USER:-saq_oga}
+      SAQ_DB_PASSWORD: ${SAQ_DB_PASSWORD:?Set SAQ_DB_PASSWORD}
+      # Роль резервного копирования (только чтение); пусто — не создаётся
+      BACKUP_DB_USER: ${BACKUP_DB_USER:-saq_oga_backup}
+      BACKUP_DB_PASSWORD: ${BACKUP_DB_PASSWORD:-}
+      # Отдельный хост БД: подсети app- и backup-хостов для pg_hba.conf; пусто — правила образа по умолчанию
+      SAQ_APP_CIDR: ${SAQ_APP_CIDR:-}
+      BACKUP_CIDR: ${BACKUP_CIDR:-}
+    volumes:
+      - ${POSTGRES_DATA_ROOT:-postgres_data}:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+volumes:
+  postgres_data:

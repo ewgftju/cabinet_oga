@@ -1,0 +1,47 @@
+# MinIO: S3-хранилище печатных форм и вложений ответов. Production-настройки Django требуют S3.
+# Standalone:  docker compose -f deploy/compose/storage.yml --env-file /etc/saq/oga.env up -d --build
+
+services:
+  minio:
+    # MinIO больше не публикует образы (Docker Hub, quay.io): pgsty — совместимый форк
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    networks:
+      default:
+        aliases: [oga-minio]
+    ports:
+      - "${MINIO_BIND_ADDRESS:-127.0.0.1}:${MINIO_API_PORT:-9010}:9000"
+      - "${MINIO_CONSOLE_BIND_ADDRESS:-127.0.0.1}:${MINIO_CONSOLE_PORT:-9011}:9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}
+    volumes:
+      - ${MINIO_DATA_ROOT:-minio_data}:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # Одноразовая задача: bucket и отдельный пользователь бэкенда
+  minio-init:
+    build:
+      context: ../storage
+    restart: "no"
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}
+      MINIO_BUCKET: ${MINIO_BUCKET:-saq-oga}
+      MINIO_APP_USER: ${MINIO_APP_USER:-saq-oga}
+      MINIO_APP_PASSWORD: ${MINIO_APP_PASSWORD:?Set MINIO_APP_PASSWORD}
+      # Пользователь резервного копирования (только чтение); пусто — не создаётся
+      MINIO_BACKUP_USER: ${BACKUP_MINIO_ACCESS_KEY:-saq-oga-backup}
+      MINIO_BACKUP_PASSWORD: ${BACKUP_MINIO_SECRET_KEY:-}
+
+volumes:
+  minio_data:

@@ -1,0 +1,507 @@
+.execution-panel {
+  container-type: inline-size;
+  --point-gutter: clamp(16px, 1.7vw, 28px);
+}
+
+.prescription-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px 32px;
+  padding: 20px var(--point-gutter);
+  border-bottom: 1px solid var(--line-soft);
+  background: #f8fafc;
+}
+
+.prescription-intro {
+  min-width: 0;
+}
+.prescription-label {
+  color: #526479;
+  font-size: 13px;
+  font-weight: 600;
+}
+.prescription-intro h2 {
+  margin: 4px 0;
+  font-size: clamp(17px, 1.35vw, 21px);
+  line-height: 1.35;
+}
+.prescription-intro .prescription-document {
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+.prescription-document svg {
+  margin-left: 3px;
+  vertical-align: -2px;
+}
+.prescription-intro p {
+  max-width: 84ch;
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.prescription-summary {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  margin: 0;
+}
+
+.prescription-count {
+  display: grid;
+  gap: 4px;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--point-marker);
+}
+
+.execution-panel [data-state="awaiting"] {
+  --point-ink: #86480e;
+  --point-tint: #fff3e2;
+  --point-marker: #cf873a;
+}
+.execution-panel [data-state="submitted"] {
+  --point-ink: #23539a;
+  --point-tint: #ebf2ff;
+  --point-marker: #537fc4;
+}
+.execution-panel [data-state="returned"] {
+  --point-ink: #a02d26;
+  --point-tint: #fff0ee;
+  --point-marker: #c05b52;
+}
+.execution-panel [data-state="accepted"] {
+  --point-ink: #286241;
+  --point-tint: #edf7f1;
+  --point-marker: #54876b;
+}
+.prescription-count dt {
+  color: #4f6073;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.prescription-count dd {
+  margin: 0;
+  color: var(--brand);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.prescription-items {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 16px var(--point-gutter) 20px;
+  list-style: none;
+}
+
+.prescription-item {
+  min-width: 0;
+  border: 1px solid #d5dfe7;
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.point-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(180px, 208px);
+  align-items: start;
+  gap: 12px clamp(16px, 2.5cqi, 36px);
+  padding: 18px 20px;
+}
+
+.point-copy {
+  min-width: 0;
+}
+.point-kicker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.point-kicker h3 {
+  margin: 0;
+  color: var(--brand);
+  font: 700 14px/1.45 Inter, sans-serif;
+}
+.point-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 3px 9px;
+  border-radius: 20px;
+  background: var(--point-tint);
+  color: var(--point-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.point-status::before {
+  content: "";
+  flex: 0 0 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.point-instruction, .point-description, .point-reply-text, .point-review-reason {
+  max-width: 92ch;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.point-instruction {
+  margin: 8px 0 0;
+  color: var(--brand);
+  font-size: 19px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.point-description {
+  margin: 4px 0 0;
+  color: #33485b;
+  font-size: 16px;
+  line-height: 1.55;
+}
+.point-description.standalone {
+  margin-top: 8px;
+  color: var(--text);
+  font-size: 17px;
+}
+
+.point-tools {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 12px;
+  min-width: 0;
+  padding-inline-start: 20px;
+  border-inline-start: 1px solid var(--line-soft);
+}
+
+.point-due {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.point-due > svg {
+  flex: none;
+  color: #55718a;
+}
+.point-due span, .point-due time {
+  display: block;
+}
+.point-due span {
+  color: #536578;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.point-due time, .point-due .point-no-date {
+  color: var(--brand);
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.point-due[data-overdue] :is(svg, span, time) {
+  color: #a02d26;
+}
+.point-tools .point-answer {
+  max-width: 100%;
+  min-height: 40px;
+  padding: 6px 14px;
+  font-size: 13px;
+  white-space: normal;
+}
+.point-answer svg, .point-files svg {
+  flex: none;
+}
+.execution-panel :is(button, a, summary):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.prescription-item .execution-form {
+  grid-template-columns: minmax(160px, 230px) minmax(0, 1fr);
+  margin: 0;
+  padding: 16px 20px;
+  border: 0;
+  border-top: 1px solid var(--line-soft);
+  border-radius: 0 0 10px 10px;
+  background: #f5f8fb;
+}
+.prescription-item .execution-form :is(textarea, input, .button) {
+  max-width: 100%;
+}
+.prescription-item .execution-form input::file-selector-button {
+  margin-inline-end: 8px;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--blue-soft);
+  color: var(--brand);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.prescription-item .execution-form .actions {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+.prescription-item .execution-form .actions .button {
+  min-height: 40px;
+  white-space: normal;
+}
+
+.point-request-picker {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.point-request-picker legend {
+  margin-bottom: 8px;
+  padding: 0;
+  color: var(--brand);
+  font-size: 14px;
+  font-weight: 650;
+}
+.point-request-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.point-request-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--brand);
+  font-size: 14px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.point-request-choice input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--brand);
+}
+.point-request-choice:has(input:checked) {
+  border-color: var(--brand);
+  background: #eaf1f7;
+}
+.point-request-choice:has(input:focus-visible), .point-request-date input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.point-request-form textarea {
+  width: min(100%, 74ch);
+}
+.point-request-date input {
+  width: min(100%, 15rem);
+  min-width: 0;
+  min-height: 42px;
+  padding: 7px 11px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--brand);
+  font: inherit;
+}
+.point-request-files summary {
+  width: fit-content;
+  color: var(--brand);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.point-request-files label {
+  width: min(100%, 32rem);
+  margin-top: 9px;
+}
+.point-request-title {
+  margin: 7px 0 0;
+  color: var(--brand);
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.point-history {
+  padding: 14px 20px 16px;
+  border-top: 1px solid var(--line-soft);
+}
+.point-history h4 {
+  margin: 0 0 7px;
+  color: var(--brand);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.point-reply {
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid #dbe3ea;
+}
+.point-reply-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.point-reply-meta time, .point-reply small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.point-reply-text {
+  margin: 5px 0 3px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.point-review-reason {
+  width: fit-content;
+  margin: 6px 0 0;
+  padding: 6px 10px;
+  border-radius: 5px;
+  background: #fff1ee;
+  color: #922d23;
+}
+.point-files {
+  display: flex;
+  gap: 4px 14px;
+  flex-wrap: wrap;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.point-files li {
+  min-width: 0;
+  max-width: 100%;
+}
+.point-files a {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: var(--brand);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.point-files svg {
+  align-self: center;
+}
+.point-earlier {
+  margin-top: 8px;
+}
+.point-earlier summary {
+  width: fit-content;
+  max-width: 100%;
+  padding: 5px 0;
+  color: var(--brand);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.point-earlier .point-reply {
+  margin: 8px 0 0;
+}
+
+@container (min-width: 1400px) {
+  .point-overview {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .point-tools {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+  }
+}
+
+@container (max-width: 1050px) {
+  .prescription-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .prescription-count {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    padding-inline-start: 9px;
+  }
+  .prescription-count dd {
+    font-size: 16px;
+  }
+}
+
+@container (max-width: 690px) {
+  .prescription-header {
+    padding: 16px;
+  }
+  .prescription-items {
+    padding: 12px;
+  }
+  .point-overview {
+    grid-template-columns: 1fr;
+    gap: 14px;
+    padding: 16px;
+  }
+  .point-tools {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    gap: 10px 18px;
+    padding: 0;
+    border: 0;
+  }
+  .point-instruction {
+    font-size: 18px;
+  }
+  .point-description {
+    font-size: 15px;
+  }
+  .point-tools .point-answer, .prescription-item .execution-form .actions .button {
+    min-height: 44px;
+  }
+  .prescription-item .execution-form {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 14px 16px;
+  }
+  .point-history {
+    padding: 14px 16px;
+  }
+}
+
+@container (max-width: 520px) {
+  .prescription-summary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    gap: 8px;
+  }
+  .prescription-count {
+    flex-direction: column-reverse;
+    align-items: flex-start;
+    justify-content: flex-end;
+    gap: 3px;
+  }
+  .prescription-count dd {
+    font-size: 18px;
+  }
+}
+
+@container (max-width: 380px) {
+  .point-tools .point-answer {
+    width: 100%;
+  }
+}

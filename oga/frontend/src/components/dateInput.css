@@ -1,0 +1,308 @@
+/* Поле даты, периода и времени со своим календарём — из ЭВГА (frontend/src/styles.css, audit-layout.css). */
+.date-input {
+  position: relative;
+  width: 100%;
+}
+.date-input input {
+  width: 100%;
+  padding-right: 38px;
+}
+.date-input input:focus {
+  border-color: var(--blue);
+}
+.date-input-icon {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+}
+.date-input-icon:hover:not(:disabled) {
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+.date-calendar {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: 296px;
+  padding: 14px;
+  border: 1px solid var(--line-soft);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow:
+    0 16px 40px rgba(2, 41, 69, 0.16),
+    0 2px 6px rgba(2, 41, 69, 0.06);
+  font-size: 13px;
+  z-index: 1000;
+}
+.date-calendar button {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.date-calendar button:disabled {
+  cursor: default;
+  opacity: 0.3;
+}
+/* Шапка: месяц и год слева (нажатие — выбор месяца и года), стрелки листания справа. */
+.date-calendar-head {
+  display: grid;
+  grid-template-columns: 1fr 30px 30px;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 10px;
+}
+.date-calendar-head > button {
+  display: grid;
+  place-items: center;
+  height: 30px;
+  border-radius: 8px;
+  color: var(--muted);
+}
+.date-calendar-head > .date-calendar-title {
+  order: -1;
+  justify-self: start;
+  padding: 0 8px;
+  color: var(--text);
+  font-family: Montserrat, Inter, sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+}
+.date-calendar-head > button:hover:not(:disabled) {
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+.date-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  /* Без зазора по горизонтали, чтобы выбранный диапазон шёл сплошной полосой. */
+  gap: 2px 0;
+}
+.date-weekday {
+  padding: 2px 0 6px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.date-weekday.weekend {
+  color: #d0603a;
+}
+.date-day {
+  position: relative;
+  height: 34px;
+  border-radius: 8px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  transition:
+    background 0.12s,
+    color 0.12s;
+}
+.date-day:hover:not(:disabled) {
+  background: var(--blue-soft);
+}
+.date-day.weekend,
+.date-day.holiday {
+  color: #d0603a;
+}
+/* Дни соседних месяцев приглушены прозрачностью — одинаково в светлой и тёмной теме. */
+.date-day.outside {
+  opacity: 0.4;
+}
+.date-day.holiday::after {
+  content: "";
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: #e8590c;
+}
+/* Сегодня — цветом и тонкой обводкой, не перебивая выбранный день. */
+.date-day.today {
+  box-shadow: inset 0 0 0 1px var(--blue-line);
+  color: var(--blue);
+  font-weight: 700;
+}
+.date-day.focused:not(.selected) {
+  background: var(--blue-soft);
+}
+.date-day.selected {
+  background: var(--blue);
+  box-shadow: none;
+  color: #fff;
+  font-weight: 600;
+}
+.date-day.selected::after {
+  background: #fff;
+}
+/* Диапазон дат: дни между началом и окончанием сливаются в одну полосу. */
+.date-day.in-range {
+  border-radius: 0;
+  background: #dcebf6;
+  color: var(--text);
+}
+.date-day.in-range.weekend,
+.date-day.in-range.holiday {
+  color: #c2410c;
+}
+.date-day.in-range.outside {
+  background: #ecf3f9;
+}
+.date-day.range-start:not(.range-end) {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+.date-day.range-end:not(.range-start) {
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+.date-day.range-preview {
+  background: var(--blue-line);
+  color: var(--text);
+}
+.date-calendar-hint {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+.date-calendar-picks {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 4px 0;
+}
+.date-calendar-picks > button {
+  height: 44px;
+  border-radius: 8px;
+}
+.date-calendar-picks > button:hover {
+  background: var(--blue-soft);
+}
+.date-calendar-picks > button.selected {
+  background: var(--blue);
+  color: #fff;
+  font-weight: 600;
+}
+/* Подвал одной строкой: обозначение праздников слева, «Очистить» и «Сегодня» справа. */
+.date-calendar-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+}
+.date-calendar-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+}
+.date-calendar-foot button {
+  padding: 5px 10px;
+  border-radius: 8px;
+  color: var(--blue);
+  font-size: 12px;
+  font-weight: 600;
+}
+.date-calendar-foot button:hover:not(:disabled) {
+  background: var(--blue-soft);
+}
+.date-legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.date-legend i {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #e8590c;
+}
+/* Дата и время: тот же календарь, что у дат, и рядом поле времени с часами. */
+.date-time-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 128px;
+  gap: 8px;
+  width: 100%;
+}
+.time-field input {
+  font-variant-numeric: tabular-nums;
+}
+/* Окно выбора времени — в стиле календаря: быстрые варианты, часы и минуты. */
+.date-calendar.time-picker {
+  width: 284px;
+}
+.time-picker-presets,
+.time-picker-hours,
+.time-picker-minutes {
+  display: grid;
+  gap: 4px;
+}
+.time-picker-presets {
+  grid-template-columns: repeat(4, 1fr);
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.time-picker-hours {
+  grid-template-columns: repeat(6, 1fr);
+}
+.time-picker-minutes {
+  grid-template-columns: repeat(4, 1fr);
+}
+.time-picker button {
+  height: 32px;
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+  transition: background 0.12s;
+}
+.time-picker-presets > button {
+  height: 34px;
+  background: #f3f7fa;
+  font-weight: 600;
+}
+.time-picker-presets > button:hover,
+.time-picker-hours > button:hover,
+.time-picker-minutes > button:hover {
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+.time-picker-hours > button.off-hours {
+  color: #9aa5b4;
+}
+.time-picker :is(.time-picker-presets, .time-picker-hours, .time-picker-minutes) > button.selected {
+  background: var(--blue);
+  color: #fff;
+  font-weight: 600;
+}
+.time-picker-label {
+  margin: 10px 0 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.time-picker .date-calendar-foot button {
+  height: auto;
+}

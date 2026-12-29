@@ -1,0 +1,9 @@
+# S3 платформы SAQ вместо своего MinIO (OWN_MINIO=false в deploy/.env, deploy/README.md): MinIO платформы —
+# saq-minio в saq-net, поэтому туда же подключается бэкап (BACKUP_MINIO_ENDPOINT_URL=http://saq-minio:9000).
+# Подключается вместо compose/storage.yml (раскладка стенда в saq-platform-core); сеть saq объявлена в compose/backend.yml.
+services:
+  backup:
+    networks: [default, saq]
+    environment:
+      # В saq-net свой postgres (платформы): база модуля — по уникальному имени из compose/db.yml
+      BACKUP_DB_HOST: oga-postgres

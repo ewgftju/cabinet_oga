@@ -74,7 +74,8 @@ class DeliveriesView(SourceView):
             "версией — 409. Виды документов — `kinds` модуля в `/api/catalog`; вид `other` требует `title` "
             "(и необязательный `titleKk`). `document.action` — что ожидается от объекта: `points` (с "
             "`document.points` `[{id, text, deadline}]`), `reply` (`allowRefusal`), `decision` (`options` из "
-            "`sign`, `sign-with-objections`, `refuse`); `deadline` — срок ответа. Без `action` — только "
+            "`sign`, `sign-with-objections`, `refuse`); `deadline` — срок ответа, `rework` — письмо о возврате "
+            "исполнения рекомендации. Без `action` — только "
             "ознакомление. PDF до 20 МБ. `recipientCard` — карточка получателя `{idType, sector, category, "
             "name, region}`: кабинет создаёт или обновляет её."
         ),
@@ -179,6 +180,20 @@ class ReceiptsView(SourceView):
     def post(self, request):
         receipt, created = services.record_source_receipt(self.source, request.data)
         return Response(receipt, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+
+class RecommendationExecutedView(SourceView):
+    @extend_schema(
+        tags=TAG,
+        summary="Исполнение рекомендации принято",
+        description="Тело: `{recipient, caseId, documentId, version, executedOn}` в идентификаторах источника. "
+        "Рекомендация получает статус «Исполнена», объект — уведомление. Повтор ничего не меняет.",
+        request=OpenApiTypes.OBJECT,
+        responses={200: OpenApiResponse({"type": "object"}), 400: OpenApiResponse(ERROR),
+                   404: OpenApiResponse(ERROR, description="Версия документа не направлялась")},
+    )
+    def post(self, request):
+        return Response(services.record_executed(self.source, request.data))
 
 
 class DocumentAppealView(SourceView):

@@ -1520,6 +1520,12 @@ a:hover {
   color: var(--muted);
 }
 
+.status.info {
+  border-color: var(--blue-line);
+  background: var(--blue-soft);
+  color: var(--blue);
+}
+
 .doc-count {
   display: flex;
   align-items: center;
@@ -3129,4 +3135,73 @@ body:has(dialog[open]) {
   border: 1px solid #1f4e9c;
   color: #1f4e9c;
   font-size: 13px;
+}
+
+/* ---------- Рекомендация ДАВГА ---------- */
+.doc-statuses {
+  display: grid;
+  gap: 8px;
+  align-content: center;
+  margin: 0;
+}
+
+.doc-statuses dt {
+  margin-bottom: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.doc-statuses dd {
+  margin: 0;
+}
+
+.returned-reason {
+  margin: 4px 0;
+  color: var(--amber);
+  font-size: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.execution-modal {
+  width: min(960px, 94vw);
+}
+
+.file-cards.wide {
+  width: 100%;
+}
+
+.paper-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.complaint-paper .reply-paper-executor {
+  margin-top: 40px;
+}
+
+/* Печать ответа из окна: только лист, без окна и страницы под ним */
+@media print {
+  body:has(dialog .complaint-paper) .app-shell,
+  dialog:has(.complaint-paper) :is(.dialog-head, .viewer-strip, .case-tabs, .paper-tools, .actions, .reply-attachments) {
+    display: none;
+  }
+
+  dialog:has(.complaint-paper),
+  dialog:has(.complaint-paper) :is(.response-body, .complaint-print-area) {
+    display: block;
+    position: static;
+    width: auto;
+    max-width: none;
+    height: auto;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    box-shadow: none;
+    background: #fff;
+    overflow: visible;
+  }
 }

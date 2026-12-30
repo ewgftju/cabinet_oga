@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import transaction
+from django.utils import timezone
 
 from apps.cabinet import catalog
 
@@ -63,10 +64,67 @@ def _context(document) -> dict:
     return {"inspection": inspection, "name": name, "title": title, "version": version, "deadline": deadline}
 
 
+def _recommendation(document, event_type: str, key: str, title: dict, message: dict, target: str, at):
+    """События рекомендации ДАВГА (постановка 28.12.2026, табл. 32)."""
+    validate_target(target)
+    return enqueue(
+        {
+            "event_id": f"{event_type}:{key}",
+            "event_type": event_type,
+            "recipient_bin": document.inspection.recipient_id,
+            "category": "execution",
+            "sender": SENDER,
+            "title": title,
+            "message": message,
+            "target_url": target,
+            "occurred_at": at.isoformat(),
+        }
+    )
+
+
+def _recommendation_received(document):
+    number = document.inspection.number
+    deadline = document.action_deadline.strftime("%d.%m.%Y") if document.action_deadline else "—"
+    target = settings.APP_BASE_URL.rstrip("/") + "/inbox?filter=reply"
+    if document.rework:
+        reason = document.body.strip().rstrip(".") or "—"
+        return _recommendation(
+            document, "oga.recommendation.returned", str(document.id),
+            {"ru": "Исполнение рекомендации возвращено на доработку",
+             "kk": "Ұсынымның орындалуы пысықтауға қайтарылды"},
+            {"ru": f"Исполнение рекомендации возвращено на доработку. Причина: {reason}. Новый срок — {deadline}.",
+             "kk": f"Ұсынымның орындалуы пысықтауға қайтарылды. Себебі: {reason}. Жаңа мерзімі — {deadline}."},
+            target, document.sent_at,
+        )
+    return _recommendation(
+        document, "oga.recommendation.sent", str(document.id),
+        {"ru": "Направлена рекомендация", "kk": "Ұсыным жіберілді"},
+        {"ru": f"В ваш кабинет направлена рекомендация по обращению № {number}. Срок исполнения — {deadline}.",
+         "kk": f"Сіздің кабинетіңізге № {number} өтініш бойынша ұсыным жіберілді. Орындау мерзімі — {deadline}."},
+        target, document.sent_at,
+    )
+
+
+def enqueue_recommendation_executed(document) -> OutgoingNotification | None:
+    if not enabled():
+        return None
+    number = document.inspection.number
+    return _recommendation(
+        document, "oga.recommendation.executed", str(document.id),
+        {"ru": "Исполнение рекомендации принято", "kk": "Ұсынымның орындалуы қабылданды"},
+        {"ru": f"Исполнение рекомендации по обращению № {number} принято.",
+         "kk": f"№ {number} өтініш бойынша ұсынымның орындалуы қабылданды."},
+        f"{settings.APP_BASE_URL.rstrip('/')}/inbox?document={document.id}", timezone.now(),
+    )
+
+
 def enqueue_document_received(document) -> OutgoingNotification | None:
     """«Поступил документ» объекту по БИН/ИИН. Без SAQ_NOTIFICATIONS_URL уведомления выключены."""
     if not enabled():
         return None
+    # Исполнения ждут: у завершённой рекомендации, дошедшей позже, — обычное «Поступил документ»
+    if document.inspection.source == "objections" and document.kind == catalog.RECOMMENDATION and document.action_type:
+        return _recommendation_received(document)
     link = document_link(document)
     validate_target(link)
     c = _context(document)

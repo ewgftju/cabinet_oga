@@ -18,7 +18,11 @@ from apps.auditlog.facade import AuditLogger
 from apps.core.exceptions import Problem, invalid, not_found
 from apps.directory.models import SaqObject
 from apps.directory.services import DirectoryError, clean_entry
-from apps.notifications.services import enqueue_document_received, enqueue_reply_returned
+from apps.notifications.services import (
+    enqueue_document_received,
+    enqueue_recommendation_executed,
+    enqueue_reply_returned,
+)
 
 from . import catalog, complaints, workdays
 from .models import (
@@ -37,6 +41,9 @@ from .models import (
 
 PDF_LIMIT = 20 * 1024 * 1024
 ATTACHMENT_LIMIT = 8 * 1024 * 1024
+# Файлы исполнения рекомендации — по правилам «Возражений»
+EXECUTION_FILE_LIMIT = 2 * 1024 * 1024
+EXECUTION_EXTENSIONS = (".pdf", ".png", ".jpg", ".jpeg", ".doc", ".docx", ".xls", ".xlsx", ".txt")
 ATTACHMENTS_TOTAL = 25 * 1024 * 1024
 ATTACHMENTS_MAX = 10
 TEXT_LIMIT = 8000
@@ -241,7 +248,8 @@ def _action(document: dict) -> dict:
         deadline = _day(raw.get("deadline"))
         _require(deadline is not None, "bad_action")
     result = {"action_type": kind, "action_deadline": deadline, "points": [], "action_options": [],
-              "allow_refusal": False}
+              "allow_refusal": False, "rework": raw.get("rework", False)}
+    _require(isinstance(result["rework"], bool), "bad_action")
     if kind == "points":
         result["points"] = _points(document.get("points"))
     else:
@@ -354,10 +362,7 @@ def attach_to_document(source: str, data) -> tuple[dict, bool]:
     запросу Апелляционной комиссии). Повтор с тем же id и тем же файлом возвращает прежнюю запись."""
     _require(isinstance(data, dict), "invalid_json")
     _require(
-        isinstance(data.get("recipient"), str)
-        and _text(data.get("caseId"), 160)
-        and _text(data.get("documentId"), 160)
-        and _positive(data.get("version"))
+        _names_version(data)
         and _text(data.get("id"), 160)
         and _text(data.get("filename"), 255),
         "bad_attachment",
@@ -365,19 +370,7 @@ def attach_to_document(source: str, data) -> tuple[dict, bool]:
     raw = _decode(data.get("contentBase64"), ATTACHMENT_LIMIT)
     digest = _sha256(raw)
     with transaction.atomic():
-        document = (
-            Document.objects.select_for_update()
-            .filter(
-                inspection__source=source,
-                inspection__recipient_id=data["recipient"],
-                inspection__source_case_id=data["caseId"],
-                source_document_id=data["documentId"],
-                version=data["version"],
-            )
-            .first()
-        )
-        if document is None:
-            raise not_found()
+        document = _source_version(source, data)
         prior = DocumentAttachment.objects.filter(document=document, source_id=data["id"]).first()
         if prior is not None:
             if prior.sha256 != digest:
@@ -555,6 +548,7 @@ def reply_json(reply: Reply) -> dict:
         "registeredOn": reply.registered_on.isoformat() if reply.registered_on else None,
         "leader": reply.leader,
         "leaderPosition": reply.leader_position,
+        "executionResult": reply.execution_result or None,
         "actor": reply.actor_name,
         "at": _stamp(reply.at),
         "status": reply.status,
@@ -573,13 +567,18 @@ def respond(recipient_id: str, document_id, actor: Actor, data, files) -> dict:
     fields = _reply_fields(document, data)
     request_id = data.get("requestId")
     _require(_text(request_id, 100), "retry_response")
-    if _review_kind(document):
+    signed = _signed_kind(document)
+    if signed:
         fields.update(leader=_leader(data, "leader"), leader_position=_leader(data, "leaderPosition"))
     uploads = _uploads(files, required=fields["type"] == "points" and fields["decision"] not in catalog.POINT_ACTIONS)
+    if _is_recommendation(document):
+        fields["execution_result"] = data.get("executionResult")
+        uploads = _kept_files(document, data) + uploads
+        _check_execution(fields, uploads)
     fingerprint = _fingerprint(fields, uploads)
-    # Ответ на запрос и замечания Апелляционной комиссии подписываются ЭЦП представителя.
+    # Ответ на запрос, замечания Апелляционной комиссии и исполнение рекомендации подписываются ЭЦП представителя.
     # shortcut: проверки сертификата НУЦ РК в SAQ пока нет — фиксируются подписант и отпечаток содержания
-    signature = f"stub:{actor.id}:{fingerprint[:16]}" if _review_kind(document) else ""
+    signature = f"stub:{actor.id}:{fingerprint[:16]}" if signed else ""
 
     with transaction.atomic():
         document = owned_document(recipient_id, document_id, lock=True)
@@ -599,6 +598,8 @@ def respond(recipient_id: str, document_id, actor: Actor, data, files) -> dict:
             )
             if point_progress(list(earlier), fields["point_id"])["state"] == "accepted":
                 raise Problem(status.HTTP_409_CONFLICT, "point_closed")
+        if document.executed_on is not None:
+            raise Problem(status.HTTP_409_CONFLICT, "reply_exists")
         _review_open(document)
         reply = Reply.objects.create(
             document=document, request_id=request_id, actor_id=actor.id, actor_name=actor.name,
@@ -611,7 +612,8 @@ def respond(recipient_id: str, document_id, actor: Actor, data, files) -> dict:
             attachment.save()
         payload = reply_json(reply)
         event = {key: payload[key] for key in ("type", "pointId", "decision", "text", "completed", "pointAction",
-                                               "requestedDeadline", "leader", "leaderPosition", "attachments")}
+                                               "requestedDeadline", "leader", "leaderPosition", "executionResult",
+                                               "attachments")}
         _publish(document, "reply", {"replyId": payload["id"], "replyType": event.pop("type"), **event,
                                      "actor": actor.name, "actorId": actor.id, "at": payload["at"]})
         AuditLogger.business(action=f"cabinet.reply.{fields['type']}", outcome="success", object=reply,
@@ -625,6 +627,37 @@ def respond(recipient_id: str, document_id, actor: Actor, data, files) -> dict:
 def _review_kind(document: Document) -> bool:
     """Запрос комиссии или проект решения: объект отвечает подписанным документом."""
     return document.inspection.source == "objections" and document.kind in catalog.REVIEW_REPLY_KINDS
+
+
+def _is_recommendation(document: Document) -> bool:
+    return document.inspection.source == "objections" and document.kind == catalog.RECOMMENDATION
+
+
+def _signed_kind(document: Document) -> bool:
+    return _review_kind(document) or _is_recommendation(document)
+
+
+def _kept_files(document: Document, data) -> list[tuple[str, bytes]]:
+    """Файлы прошлого ответа, оставленные в форме «Доработать исполнение» (keepFiles — их id)."""
+    keep = data.getlist("keepFiles") if hasattr(data, "getlist") else data.get("keepFiles") or []
+    kept = []
+    for attachment_id in keep:
+        attachment = attachment_for_recipient(document.inspection.recipient_id, attachment_id)
+        source = attachment.reply.document
+        _require((source.inspection_id, source.source_document_id)
+                 == (document.inspection_id, document.source_document_id), "files_invalid")
+        with attachment.file.open("rb") as stream:
+            kept.append((attachment.filename, stream.read()))
+    return kept
+
+
+def _check_execution(fields: dict, uploads: list[tuple[str, bytes]]) -> None:
+    """Обязательные поля исполнения рекомендации (постановка 28.12.2026, табл. 13) и правила его файлов."""
+    _require(fields["execution_result"] in catalog.EXECUTION_RESULTS, "execution_result_required")
+    _require(bool(fields["leader"] and fields["leader_position"]), "execution_leader_required")
+    _require(len(uploads) <= ATTACHMENTS_MAX, "files_invalid")
+    _require(all(len(raw) <= EXECUTION_FILE_LIMIT and name.lower().endswith(EXECUTION_EXTENSIONS)
+                 for name, raw in uploads), "execution_files")
 
 
 def review_deadline(document: Document) -> date | None:
@@ -702,35 +735,54 @@ def review_reply(source: str, reply_id, data) -> dict:
         return reply_json(reply)
 
 
+def _source_version(source: str, data) -> Document:
+    """Версия документа по идентификаторам источника, под блокировкой."""
+    document = (
+        Document.objects.select_for_update()
+        .filter(
+            inspection__source=source,
+            inspection__recipient_id=data["recipient"],
+            inspection__source_case_id=data["caseId"],
+            source_document_id=data["documentId"],
+            version=data["version"],
+        )
+        .first()
+    )
+    if document is None:
+        raise not_found()
+    return document
+
+
+def _names_version(data) -> bool:
+    return (isinstance(data.get("recipient"), str) and _text(data.get("caseId"), 160)
+            and _text(data.get("documentId"), 160) and _positive(data.get("version")))
+
+
+def record_executed(source: str, data) -> dict:
+    """ДАВГА принял исполнение рекомендации: статус «Исполнена», объекту — уведомление. Повтор ничего не меняет."""
+    _require(isinstance(data, dict), "invalid_json")
+    executed_on = _day(data.get("executedOn"))
+    _require(_names_version(data) and executed_on is not None, "bad_document")
+    with transaction.atomic():
+        document = _source_version(source, data)
+        _require(_is_recommendation(document), "bad_document")
+        if document.executed_on is None:
+            document.executed_on = executed_on
+            document.save(update_fields=["executed_on"])
+            enqueue_recommendation_executed(document)
+            AuditLogger.business(action="cabinet.recommendation.executed", outcome="success", object=document)
+        return {"executedOn": document.executed_on.isoformat()}
+
+
 def record_source_receipt(source: str, data) -> tuple[dict, bool]:
     """Ознакомление, зафиксированное в модуле-источнике (нарочно, на бумаге или с прежней версией документа):
     версия в кабинете больше не ждёт отметки объекта. События источнику не создаёт — он сам его прислал.
     Отметку, уже поставленную объектом, не заменяет."""
     _require(isinstance(data, dict), "invalid_json")
     at = _instant(data.get("at"))
-    _require(
-        isinstance(data.get("recipient"), str)
-        and _text(data.get("caseId"), 160)
-        and _text(data.get("documentId"), 160)
-        and _positive(data.get("version"))
-        and _text(data.get("actor"), 255)
-        and at is not None,
-        "bad_receipt",
-    )
+    _require(_names_version(data) and _text(data.get("actor"), 255) and at is not None, "bad_receipt")
     with transaction.atomic():
-        document = (
-            Document.objects.select_for_update()
-            .filter(
-                inspection__source=source,
-                inspection__recipient_id=data["recipient"],
-                inspection__source_case_id=data["caseId"],
-                source_document_id=data["documentId"],
-                version=data["version"],
-            )
-            .first()
-        )
-        if document is None:
-            raise not_found()
+        document = _source_version(source, data)
         prior = Acknowledgement.objects.filter(document=document).first()
         if prior is not None:
             return receipt_json(prior), False
@@ -810,7 +862,7 @@ def action_pending(document: Document, replies: list[Reply]) -> bool:
         return any(point_progress(replies, point["id"])["state"] in ("awaiting", "returned")
                    for point in document.points)
     if document.action_type in (ActionType.REPLY, ActionType.DECISION):
-        return not active and not _review_closed(document)
+        return not active and document.executed_on is None and not _review_closed(document)
     return False
 
 
@@ -824,7 +876,7 @@ def _action_json(document: Document, replies: list[Reply]) -> dict | None:
         "options": document.action_options,
         "allowRefusal": document.allow_refusal,
         "pending": action_pending(document, replies),
-        "closed": _review_closed(document),
+        "closed": _review_closed(document) or document.executed_on is not None,
     }
 
 
@@ -880,6 +932,8 @@ def cabinet_json(recipient: SaqObject, actor: Actor, lang: str = "ru") -> dict:
                 ),
                 "points": document.points,
                 "action": _action_json(document, answered),
+                "rework": document.rework,
+                "executedOn": document.executed_on.isoformat() if document.executed_on else None,
                 "receipt": receipt,
                 "replies": [reply_json(r) for r in replies],
             }

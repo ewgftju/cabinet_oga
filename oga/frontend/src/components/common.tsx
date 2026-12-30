@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { canRespond, isComplaintCase, useCabinet } from "../context";
+import { canRespond, isComplaintCase, isRecommendation, useCabinet } from "../context";
 import { dateText, idLabel } from "../format";
 import { Icon } from "../icons";
 import type { AppealStatus, CaseStatus, Direction, Located } from "../types";
+import { RecommendationLine } from "./Recommendations";
 import { ReviewDocLine } from "./ReviewDocuments";
 
 export function Tag({ source }: { source: Direction }) {
@@ -73,6 +74,7 @@ export function DocLine({ item, showCase = false, badges, metadataAction }:
   { item: Located; showCase?: boolean; badges?: ReactNode; metadataAction?: ReactNode }) {
   const { open, t, lang } = useCabinet();
   const { c, d } = item;
+  if (isRecommendation(d)) return <RecommendationLine item={item} />;
   // Документы по рассмотрению жалобы показываются со своими действиями и ведут в карточку жалобы
   if (isComplaintCase(c)) return <ReviewDocLine item={item} showCase={showCase} />;
   const versioned = d.version > 1 || !!d.previous?.length;

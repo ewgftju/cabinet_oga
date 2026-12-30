@@ -13,6 +13,9 @@ export type Modal =
   | { kind: "reviewRespond"; id: string }
   /** Просмотр направленного ответа или замечаний. */
   | { kind: "reviewReply"; id: string }
+  /** Исполнение рекомендации ДАВГА: форма и просмотр направленного ответа. */
+  | { kind: "execution"; id: string }
+  | { kind: "executionReply"; id: string; replyId: string }
   | null;
 
 export interface Filters {
@@ -133,14 +136,17 @@ export const nextUnansweredPoint = ({ d }: Located) =>
  * кабинета, или обращением, которое зарегистрировал рабочий орган (complaintId нет). Документы и действия те же. */
 export const isComplaintCase = (c: Inspection) => c.source === "objections";
 
+/** Рекомендация ДАВГА; вид есть только у «Возражений». */
+export const isRecommendation = (d: CabinetDocument) => d.kind === "recommendation";
+
 /** Статус обращения, зарегистрированного рабочим органом: рассмотрение завершено или получен окончательный ответ.
  *  Объекту, который не заявитель, — только ход его ответа на запрос, без статусов рассмотрения (замечание 21.12.2026). */
 export const appealStage = (c: Inspection): AppealStatus =>
   !c.applicant ? requestStage(c) : c.status === "closed" || c.documents.some((d) => d.kind === "final-answer") ? "finalReceived" : "reviewing";
 function requestStage(c: Inspection): AppealStatus {
-  const states = caseDocuments(c).map((d) => reviewState(d, false, localDay())).filter((state) => state.isRequest);
-  if (!states.length) return "received";
-  return states.every((state) => state.reply) ? "replySent" : "awaitingReply";
+  const asked = c.documents.filter((d) => d.kind === "commission-request" || isRecommendation(d));
+  if (!asked.length) return "received";
+  return asked.every((d) => (isRecommendation(d) ? !d.action?.pending : reviewState(d, false, localDay()).reply)) ? "replySent" : "awaitingReply";
 }
 /** Срок рассмотрения такого обращения: у завершённого дела `end` — уже дата завершения. */
 export const appealDue = (c: Inspection) => (c.status === "closed" || !c.applicant ? null : c.end);
@@ -149,7 +155,7 @@ export const appealDue = (c: Inspection) => (c.status === "closed" || !c.applica
  * ознакомления. */
 export const needsReceipt = ({ c, d }: Located) =>
   // На запрос объект отвечает, к проекту решения направляет замечания — подтверждать их не нужно (замечание 17.12.2026)
-  !d.receipt && d.kind !== "commission-request" && !(isComplaintCase(c) && ["draft-decision", "final-answer"].includes(d.kind));
+  !d.receipt && d.kind !== "commission-request" && !(isComplaintCase(c) && ["draft-decision", "final-answer", "recommendation"].includes(d.kind));
 
 export const findComplaint = (complaints: Complaints | null, id: string | null | undefined): SubmittedComplaint | undefined =>
   id ? complaints?.submitted.find((item) => item.id === id) : undefined;

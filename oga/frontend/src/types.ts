@@ -55,6 +55,8 @@ export interface Reply {
   leader?: string;
   leaderPosition?: string;
   registeredOn?: string | null;
+  /** Результат исполнения рекомендации: код из справочника executionResults. */
+  executionResult?: string | null;
 }
 
 export interface DocumentAction {
@@ -113,6 +115,9 @@ export interface CabinetDocument {
   complaint?: DocumentComplaint | null;
   points: Point[];
   action: DocumentAction | null;
+  /** Рекомендация ДАВГА: версия — письмо о возврате исполнения; дата принятия исполнения. */
+  rework?: boolean;
+  executedOn?: string | null;
   receipt: Receipt | null;
   replies: Reply[];
   /** Прежние версии того же документа, новые сверху. В списках виден только последний вариант документа. */
@@ -241,6 +246,7 @@ export interface Catalog {
   replyDecisions: Record<string, string>;
   decisions: Record<string, string>;
   replyStatuses: Record<ReplyStatus, string>;
+  executionResults: Record<string, string>;
 }
 
 export interface Methods {

@@ -1,10 +1,12 @@
-import {requestTimeout,current,mayRespond,type AuditCase} from "../audit/domain";
+import { RecommendationAction } from "./Recommendations";
+import { StepStatus, TaskButton } from "../audit/NextStep";
+import {requestTimeout,nextTask,current,mayRespond,type AuditCase} from "../audit/domain";
 import type { AuditDoc } from "../audit/domain";
 import { labelFor } from "../audit/Actions";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import * as api from "../api";
-import { canRespond, findComplaint, findDocument, isComplaintCase, needsReceipt, reviewState, useCabinet } from "../context";
+import { canRespond, findComplaint, findDocument, isComplaintCase, isRecommendation, needsReceipt, reviewState, useCabinet } from "../context";
 import { localDay, stampText } from "../format";
 import { Icon } from "../icons";
 import { Dialog, DialogHeader } from "./Dialog";
@@ -44,8 +46,9 @@ export function DocumentDialog({ id, onClose }: { id: string; onClose: () => voi
   if (!found) return null;
   const { c, d, latest } = found;
   const expired=requestTimeout(c,d);
+  const task=nextTask(c,d);
   // Документ по рассмотрению обращения: ответ и замечания — в своём окне, окончательный ответ — только просмотр
-  const review = isComplaintCase(c)
+  const review = isComplaintCase(c) && !isRecommendation(d)
     ? reviewState(d, findComplaint(complaints, c.complaintId)?.status === "finalReceived"
       || c.documents.some((doc) => doc.kind === "final-answer"), localDay())
     : null;
@@ -66,7 +69,7 @@ export function DocumentDialog({ id, onClose }: { id: string; onClose: () => voi
 
   return (
     <Dialog className="document-modal" onClose={onClose}>
-      <DialogHeader title={d.title} sub={`${c.number} · № ${d.number} · ${t.version(d.version)}`} onClose={onClose} />
+      <DialogHeader title={d.rework ? t.recommendation.returnLetter("") : d.title} sub={`${c.number} · № ${d.number}${isRecommendation(d) ? "" : ` · ${t.version(d.version)}`}`} onClose={onClose} />
       <div className="viewer-strip">
         <span><Icon name="calendar" size={15} /> {t.sent(stampText(d.sentAt, lang))}</span>
         <div>
@@ -80,7 +83,7 @@ export function DocumentDialog({ id, onClose }: { id: string; onClose: () => voi
           )}
         </div>
       </div>
-      {latest ? (
+      {isRecommendation(d) ? null : latest ? (
         <div className="version-strip superseded">
           <Icon name="info" size={15} />
           <span>{t.supersededVersion(latest.version)}</span>
@@ -133,7 +136,12 @@ export function DocumentDialog({ id, onClose }: { id: string; onClose: () => voi
       <div className="doc-footer">
         {url && !latest && (
           <>
-            {d.receipt ? (
+            {!isRecommendation(d) && !review && (d.receipt || !needsReceipt(found)) ? (
+              <span className="receipt status-receipt"><span>
+                <StepStatus item={found}/>
+                {d.receipt && <small>{d.action && t.acknowledged+" · "}{d.receipt.actor} · {stampText(d.receipt.at, lang)}</small>}
+              </span></span>
+            ) : d.receipt ? (
               <span className="receipt done">
                 <Icon name="checkCircle" size={18} />
                 <span><b>{t.acknowledged}</b><small>{d.receipt.actor} · {stampText(d.receipt.at, lang)}</small></span>
@@ -142,9 +150,9 @@ export function DocumentDialog({ id, onClose }: { id: string; onClose: () => voi
               <span className="receipt waiting"><Icon name="clock" size={17} />{t.waitingAck}</span>
             ) : <span />}
             <div className="actions">
-              {expired?<span className="pending-text">{expired}</span>:review ? (
+              {isRecommendation(d) ? <RecommendationAction item={found}/> : expired?<span className="pending-text">{expired}</span>:review ? (
                 <>
-                  {review.canAct && (
+                  {review.canAct && (task==='commission'?<TaskButton item={found} task={task}/>:
                     <button type="button" className="button outline" onClick={() => open({ kind: "reviewRespond", id: d.id })}>
                       <Icon name="reply" size={16} />{review.isRequest ? t.review.answer : t.review.sendRemarks}
                     </button>
@@ -155,7 +163,8 @@ export function DocumentDialog({ id, onClose }: { id: string; onClose: () => voi
                     </button>
                   )}
                 </>
-              ) : mayRespond(c,d) && canRespond(found) && d.action?.type === "points" ? (
+              ) : task ? <TaskButton item={found} task={task} onClose={onClose}/>
+                : mayRespond(c,d) && canRespond(found) && d.action?.type === "points" ? (
                 <Link className="button outline" to={`/checks/${c.id}?tab=execution`} onClick={onClose}>
                   <Icon name="reply" size={16} />
                   {labelFor(d)}
@@ -167,7 +176,7 @@ export function DocumentDialog({ id, onClose }: { id: string; onClose: () => voi
                   {d.replies.length ? ` (${d.replies.length})` : ""}
                 </button>
               )}
-              {c.source==='sva'&&d.kind==='prescription'&&(c.status!=='closed'||current(d as AuditDoc,'respond'))&&(
+              {task!=='svaDraft'&&c.source==='sva'&&d.kind==='prescription'&&(c.status!=='closed'||current(d as AuditDoc,'respond'))&&(
                 <button type="button" className="button outline" onClick={()=>open({kind:'response',id:d.id,taskKey:'respond'})}>
                   {current(d as AuditDoc,'respond')?'Открыть ответ на предписание':'Предоставить ответ'}
                 </button>

@@ -1,5 +1,5 @@
 import {get,set,update} from 'idb-keyval';
-import {answerCommission,provision} from './commission';
+import {answerCommission,provision,provisionRecommendation,executionResults} from './commission';
 import {seed,upgradeAudits,today,lookup,addLog,acknowledge,now,type State} from './domain';
 import type {Catalog,Complaints,Methods,ComplaintPayload,ComplaintDraft,SubmittedComplaint,Cabinet} from '../types';
 import {requestLang} from '../i18n';
@@ -7,11 +7,14 @@ import {requestLang} from '../i18n';
 const key='saq-oga-personal-demo-v1';
 // v1 had no incoming commission cases. Enrich saved cases in place, without resetting the database.
 function upgrade(s:State){
-  if(s.revision===2)return s;
-  upgradeAudits(s);
+  if(s.revision===3)return s;
   const at=now();
-  provision(s,at,today(at));
-  s.revision=2;
+  if(s.revision!==2){
+    upgradeAudits(s);
+    provision(s,at,today(at));
+  }
+  provisionRecommendation(s,at,today(at));
+  s.revision=3;
   return s;
 }
 export async function change<T>(mutate:(db:State)=>T):Promise<T>{
@@ -23,12 +26,12 @@ export async function change<T>(mutate:(db:State)=>T):Promise<T>{
   });
   return result;
 }
-export async function db():Promise<State>{const s=await get<State>(key);return s?.revision===2?s:change(s=>s)}
+export async function db():Promise<State>{const s=await get<State>(key);return s?.revision===3?s:change(s=>s)}
 export async function reset(){await set(key,upgrade(seed()));location.assign('/checks')}
 export const methods=async():Promise<Methods>=>({keycloak:false});
 export async function catalog():Promise<Catalog>{
   const kk=requestLang()==='kk';
-  return {directions:{
+  return {executionResults:executionResults[kk?"kk":"ru"],directions:{
     vga:{name:kk?'Ішкі мемлекеттік аудит':'Внутренний государственный аудит',short:kk?'ІМА':'ВГА'},
     sva:{name:kk?'Ішкі аудит қызметі':'Служба внутреннего аудита',short:kk?'ІАҚ':'СВА'},
     prof:{name:kk?'Профилактикалық бақылау':'Профилактический контроль',short:'ПК'},
@@ -79,8 +82,36 @@ export const sendReply=async(id:string,form:FormData)=>{
   const value=(name:string)=>String(form.get(name)??'');
   const at=now();
   return change(s=>answerCommission(s,id,{
+    result:value('executionResult'),kept:form.getAll('keepFiles').map(String),
     requestId:value('requestId'),text:value('text'),leader:value('leader'),position:value('leaderPosition'),
     files:form.getAll('files').filter((entry):entry is File=>entry instanceof File)
   },at,today(at)));
 };
 export {receipt as acknowledge,notifications as notificationCount,feed as notificationFeed,read as markAllNotifications,read as markNotification};
+
+export async function attachmentBlob(id:string){
+  const file=(await db()).files?.[id];
+  if(!file)throw Error('Файл недоступен.');
+  return file;
+}
+
+// Fill the same blank DOCX as the cabinet. The training form stays on this device.
+export async function executionWord(id:string,body:{text:string;leader:string;leaderPosition:string}){
+  const s=await db(),{d}=lookup(s,id);
+  if(d.kind!=='recommendation')throw Error('Печатная форма недоступна.');
+  const {unzipSync,zipSync,strFromU8,strToU8}=await import('fflate');
+  const res=await fetch('/execution.docx');
+  if(!res.ok)throw Error('Не удалось загрузить бланк.');
+  const docs=unzipSync(new Uint8Array(await res.arrayBuffer()));
+  const fields:Record<string,string>={
+    date:'________',number:'________',recipient:'Қазақстан Республикасының Қаржы министрлігінің Ішкі мемлекеттік аудит жөніндегі апелляция департаменті',
+    body:body.text,position:[body.leaderPosition,s.profile.name].filter(Boolean).join(', '),signer:body.leader,
+    executor:s.profile.actor||'—',phone:'—'
+  };
+  const escape=(v:string)=>v.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g,'')
+    .replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+    .replace(/\r?\n/g,'</w:t><w:br/><w:t xml:space="preserve">');
+  const name='word/document.xml';
+  docs[name]=strToU8(strFromU8(docs[name]).replace(/\{(\w+)\}/g,(match,key)=>Object.hasOwn(fields,key)?escape(fields[key]):match));
+  return new Blob([new Uint8Array(zipSync(docs))],{type:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+}

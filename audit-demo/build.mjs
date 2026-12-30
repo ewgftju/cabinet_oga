@@ -1,3 +1,4 @@
+import {zipSync} from "fflate";
 import {cp,rm,mkdir,copyFile,readFile,writeFile} from "node:fs/promises";
 import {execFileSync} from "node:child_process";
 import {fileURLToPath} from "node:url";
@@ -13,6 +14,13 @@ await cp(path.join(here,'src'),path.join(work,'src'),{recursive:true});
 for(const f of ['LiberationSerif-Regular.ttf','LICENSE_LIBERATION']){
   await copyFile(path.join(root,'oga/backend/apps/cabinet/fonts',f),path.join(work,'public',f));
 }
+// Only the blank public fields are included. No source document or author metadata is bundled.
+const template=path.join(root,'oga/backend/apps/cabinet/assets/execution');
+await writeFile(path.join(work,'public/execution.docx'),zipSync({
+  '[Content_Types].xml':await readFile(path.join(template,'content-types.xml')),
+  '_rels/.rels':await readFile(path.join(template,'rels.xml')),
+  'word/document.xml':await readFile(path.join(template,'document.xml')),
+}));
 // The stand imports a local demo adapter. Do not proxy requests or use production environment files.
 await writeFile(path.join(work,'vite.config.ts'), 'import react from "@vitejs/plugin-react"; export default {plugins:[react()],envPrefix:"OGA_STAND_"};\n');
 const run=(bin,args,cwd=work)=>execFileSync(process.execPath,[bin,...args],{cwd,stdio:'inherit'});

@@ -88,6 +88,9 @@ class Document(models.Model):
     points = models.JSONField(default=list, blank=True)
     action_options = models.JSONField(default=list, blank=True)
     allow_refusal = models.BooleanField(default=False)
+    # Рекомендация ДАВГА: версия - письмо о возврате исполнения на доработку; дата, когда исполнение принято
+    rework = models.BooleanField(default=False)
+    executed_on = models.DateField(null=True, blank=True)
     # Дата документа (акта, предписания) и текст запроса или проекта решения — если их передал источник
     issued_on = models.DateField(null=True, blank=True)
     body = models.TextField(blank=True)
@@ -209,6 +212,8 @@ class Reply(models.Model):
     # Руководитель объекта - в подпись письма Апелляционной комиссии (ответ на запрос, замечания к проекту решения)
     leader = models.CharField(max_length=200, blank=True)
     leader_position = models.CharField(max_length=200, blank=True)
+    # Результат исполнения рекомендации (catalog.EXECUTION_RESULTS)
+    execution_result = models.CharField(max_length=24, blank=True)
     fingerprint = models.CharField(max_length=64)
     status = models.CharField(max_length=16, choices=ReplyStatus.choices, default=ReplyStatus.SUBMITTED)
     review_reason = models.TextField(blank=True)

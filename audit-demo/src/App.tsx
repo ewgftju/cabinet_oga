@@ -1,3 +1,5 @@
+import { ExecutionDialog, ExecutionReplyDialog } from "./components/Recommendations";
+import {taskHeading} from "./audit/NextStep";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useMatch, useSearchParams } from "react-router-dom";
 import * as api from "./api";
@@ -41,7 +43,7 @@ rememberLang(startLang);
 export function App() {
   const [lang, setLangState] = useState<Lang>(startLang);
   const rawText = dictionaries[lang];
-  const t = { ...rawText, review: {
+  const t = { ...rawText, filterReply:taskHeading(lang), review: {
     ...rawText.review,
     signAndSend: lang==="ru" ? "Подписать и направить" : "Қол қою және жолдау",
     signNote: lang==="ru" ? "Учебное подписание без ЭЦП. Используйте вымышленные данные." : "ЭЦҚ-сыз оқу режимі.",
@@ -224,6 +226,10 @@ export function App() {
       {modal?.kind === "response" && <AuditDialog taskKey={modal.taskKey} key={"r" + modal.id} id={modal.id} onClose={close} />}
       {modal?.kind === "reviewRespond" && <ReviewRespondDialog key={"a" + modal.id} id={modal.id} onClose={close} />}
       {modal?.kind === "reviewReply" && <ReviewReplyDialog key={"v" + modal.id} id={modal.id} onClose={close} />}
+      {modal?.kind === "execution" && <ExecutionDialog key={"e" + modal.id} id={modal.id} onClose={close} />}
+      {modal?.kind === "executionReply" && (
+        <ExecutionReplyDialog key={"w" + modal.replyId} id={modal.id} replyId={modal.replyId} onClose={close} />
+      )}
       {toastNode}
     </CabinetContext.Provider>
   );

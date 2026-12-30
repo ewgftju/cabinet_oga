@@ -1,4 +1,5 @@
-import {current, stateLabels, type AuditDoc} from "../audit/domain";
+import { taskHeading, TaskIcon, taskText } from "../audit/NextStep";
+import {current, nextTask, stateLabels, type AuditDoc} from "../audit/domain";
 import { Fragment } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Banner, ComplaintStatusTag, Empty, Status, Tag, type ComplaintStage } from "../components/common";
@@ -115,7 +116,7 @@ export function Registry() {
   return (
     <>
       <Banner />
-      <section className="stats" aria-label={t.summary}>
+      <section className="stats with-tasks" aria-label={t.summary}>
         <Stat icon="folders" label={t.totalChecks} value={cases.length} tone="blue" onClick={() => setFilters(baseFilters())} />
         <Stat
           icon="active"
@@ -131,6 +132,13 @@ export function Registry() {
           value={data.cases.reduce((n, c) => n + pendingCount(c), 0)}
           tone="amber"
           onClick={() => navigate("/inbox?filter=pending")}
+        />
+        <Stat
+          icon="reply"
+          label={taskHeading(lang)}
+          value={data.cases.reduce((n,c)=>n+c.documents.filter(d=>nextTask(c,d)).length,0)}
+          tone="tasks"
+          onClick={() => navigate("/inbox?filter=reply")}
         />
       </section>
       <section className="panel registry">
@@ -227,6 +235,7 @@ function ComplaintTable({ rows }: { rows: ComplaintRow[] }) {
             const { documents } = row;
             const final = row.status === "finalReceived" || documents.some((d) => d.kind === "final-answer");
             const open = documents.map((d) => ({ d, state: reviewState(d, final, today) })).filter(({ state }) => state.canAct);
+            const recommendation=documents.find(d=>d.kind==="recommendation"&&d.action?.pending&&!d.action.closed&&!d.executedOn);
             const requestPending = open.some(({ state }) => state.isRequest);
             const remarksDue = open.find(({ d, state }) => !state.isRequest && d.action?.deadline)?.d.action?.deadline;
             return (
@@ -255,6 +264,7 @@ function ComplaintTable({ rows }: { rows: ComplaintRow[] }) {
                   <td data-label={t.colStatus}><ComplaintStatusTag status={row.status} /></td>
                   <td data-label={r.reviewDocuments}>
                     <span className="doc-count"><Icon name="file" size={14} /> {documents.length}</span>
+                    {recommendation && <small className="pending-text">{recommendation.rework?t.recommendation.revise:t.recommendation.respond}</small>}
                     {requestPending && <small className="pending-text">{r.requestPending}</small>}
                     {remarksDue && <small className="pending-text">{r.remarksDue(dateText(remarksDue, lang))}</small>}
                   </td>
@@ -281,6 +291,7 @@ function CaseTable({ cases }: { cases: Inspection[] }) {
         <tbody>
           {cases.map((c, idx) => {
             const pending = pendingCount(c);
+            const tasks=c.documents.map(d=>nextTask(c,d)).filter(x=>x!==undefined);
             const year = c.start.slice(0, 4);
             const group = idx === 0 || cases[idx - 1].start.slice(0, 4) !== year;
             return (
@@ -296,7 +307,14 @@ function CaseTable({ cases }: { cases: Inspection[] }) {
                   <td data-label={t.colDocuments}>
                     <span className="doc-count"><Icon name="file" size={14} /> {c.documents.length}</span>
                     {pending ? <small className="pending-text">{t.pendingCount(pending)}</small>
-                      : <small className="read-text">{t.allRead}</small>}
+                      : !tasks.length && <small className="read-text">{t.allRead}</small>}
+                    {tasks.length>0 && (
+                      <Link className="case-task-link" to={"/checks/"+c.id+"?filter=actions"} onClick={e=>e.stopPropagation()}
+                        title={tasks.map(task=>taskText(task,lang)[1]).join(" · ")}>
+                        <TaskIcon task={tasks[0]}/>
+                        {tasks.length===1?taskText(tasks[0],lang)[0]:taskHeading(lang)+" · "+tasks.length}
+                      </Link>
+                    )}
                   </td>
                   <td className="row-go"><Icon name="next" size={15} /></td>
                 </tr>

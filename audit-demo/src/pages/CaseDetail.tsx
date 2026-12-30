@@ -1,8 +1,10 @@
+import { RecommendationReview } from "../audit/RecommendationReview";
+import { taskHeading } from "../audit/NextStep";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { DocLine, Empty, Status, Tag } from "../components/common";
 import { AuditExecution } from "../audit/Actions";
 import { Timeline, ThirdParties, Outgoing } from "../audit/Sections";
-import { current, type AuditDoc } from "../audit/domain";
+import { current, nextTask, type AuditDoc } from "../audit/domain";
 import { executionDocuments, isComplaintCase, useCabinet } from "../context";
 import { pendingCount, periodText } from "../format";
 import { Icon } from "../icons";
@@ -22,10 +24,16 @@ export function CaseDetail() {
   // Дело рассмотрения жалобы открывается её карточкой (сюда ведут ссылки уведомлений о документах комиссии);
   // обращение, зарегистрированное рабочим органом, — такой же карточкой без подписанной жалобы
   if (c.complaintId) return <ComplaintCard complaintId={c.complaintId} />;
-  if (isComplaintCase(c)) return <RegisteredAppealCard c={c} />;
+  if (isComplaintCase(c)) return <>
+    <RegisteredAppealCard c={c} />
+    {c.id==="ak-53" && c.documents.map(d=><RecommendationReview key={d.id} doc={d}/>)}
+  </>;
   // В списке — только последняя версия каждого документа (прежние — в окне документа)
   const docs = [...c.documents].sort((a, b) => b.sentAt.localeCompare(a.sentAt) || b.version - a.version);
   const unread = pendingCount(c);
+  const tasks=docs.filter(d=>nextTask(c,d));
+  const onlyTasks=params.get("filter")==="actions";
+  const visible=onlyTasks?tasks:docs;
   const execution = executionDocuments(c);
   const waiting=execution.flatMap(d=>d.points.filter(p=>['draft','returned'].includes(current(d as AuditDoc,p.id)?.stage??'draft'))).length;
   const report=docs.some(d=>d.kind==='report');
@@ -58,11 +66,24 @@ export function CaseDetail() {
       {tab==='execution'?<AuditExecution item={c}/>:tab==='parties'?<ThirdParties item={c}/>:
         tab==='outgoing'?<Outgoing item={c}/>:tab==='history'?<Timeline item={c}/>:(
         <section className="panel">
-          <div className="panel-heading">
+          <div className="panel-heading task-heading">
             <div className="inline"><h2>{t.caseDocuments}</h2><span className="counter">{docs.length}</span></div>
-            {unread > 0 && <span className="pending-text">{t.pendingCount(unread)}</span>}
+            <div className="task-filters">
+              {unread > 0 && <span className="pending-text">{t.pendingCount(unread)}</span>}
+              {(tasks.length>0 || onlyTasks) && <button type="button" className="task-filter" aria-pressed={onlyTasks}
+                onClick={()=>setParams(onlyTasks?{}:{filter:"actions"},{replace:true})}>
+                {taskHeading(lang)} <b>{tasks.length}</b>
+                {onlyTasks && <span>{lang==="kk"?"Барлығын көрсету":"Показать все"}</span>}
+              </button>}
+            </div>
           </div>
-          {docs.length ? docs.map((d) => <CaseDocument key={d.id} c={c} d={d} />)
+          {visible.length ? visible.map((d) => <CaseDocument key={d.id} c={c} d={d} />)
+            : onlyTasks ? <div className="task-empty" role="status">
+                {lang==="kk"?"Қосымша әрекеттер қажет емес":"Дополнительных действий не требуется"}
+                <button type="button" className="text-button" onClick={()=>select("documents")}>
+                  {lang==="kk"?"Барлық құжаттар":"Все документы"}
+                </button>
+              </div>
             : <Empty title={t.noDocs} detail={t.noDocsHint} />}
         </section>
       )}

@@ -47,6 +47,14 @@ export const documentAttachmentUrl = (id: string) => `/api/documents/attachments
 export const sendReply = (id: string, form: FormData) =>
   json<{ id: string }>(`/api/documents/${encodeURIComponent(id)}/replies`, { method: "POST", body: form });
 
+/** Вложение своего ответа — для просмотра в форме. */
+export const attachmentBlob = async (id: string) => (await request(attachmentUrl(id))).blob();
+/** Печатная форма исполнения рекомендации в Word по значениям формы. */
+export const executionWord = async (id: string, body: unknown) =>
+  (await request(`/api/documents/${encodeURIComponent(id)}/execution-word`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  })).blob();
+
 /** Жалобы объекта: черновики и поданные. */
 export const complaints = () => json<Complaints>("/api/complaints");
 export const complaintFileUrl = (id: string) => `/api/complaints/files/${encodeURIComponent(id)}`;

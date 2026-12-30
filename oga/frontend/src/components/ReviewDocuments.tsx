@@ -1,19 +1,20 @@
 import { useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import * as api from "../api";
-import { caseDocuments, findComplaint, findDocument, isComplaintCase, reviewState, useCabinet } from "../context";
+import { caseDocuments, findComplaint, findDocument, isComplaintCase, isRecommendation, reviewState, useCabinet } from "../context";
 import { dateText, filesFit, localDay, newId, sizeText, stampText } from "../format";
 import { Icon } from "../icons";
 import type { Attachment, CabinetDocument, Inspection, Located, SubmittedComplaint } from "../types";
 import { Dialog, DialogHeader } from "./Dialog";
 import { FilesField } from "./FilesField";
+import { RecommendationLine } from "./Recommendations";
 import { RichText, RichTextEditor } from "./RichText";
 
 const hasFinal = (c: Inspection, complaint?: SubmittedComplaint) =>
   complaint?.status === "finalReceived" || c.documents.some((d) => d.kind === "final-answer");
 
 /** Файлы карточками: название, размер и кнопка «Скачать» (замечание 17.12.2026). */
-function FileCards({ files, url }: { files: Attachment[]; url: (id: string) => string }) {
+export function FileCards({ files, url }: { files: Attachment[]; url: (id: string) => string }) {
   const { t } = useCabinet();
   return (
     <ul className="file-cards">
@@ -127,7 +128,10 @@ export function ReviewPanel({ reviewCase }: { reviewCase?: Inspection }) {
         <div className="inline"><h2>{t.review.reviewDocuments}</h2><span className="counter">{documents.length}</span></div>
       </div>
       {!documents.length && <p className="complaint-loading">{t.review.emptyDocuments}</p>}
-      {reviewCase && documents.map((d) => <ReviewDocLine key={d.id} item={{ c: reviewCase, d }} />)}
+      {reviewCase && documents.map((d) => {
+        const Line = isRecommendation(d) ? RecommendationLine : ReviewDocLine;
+        return <Line key={d.id} item={{ c: reviewCase, d }} />;
+      })}
     </section>
   );
 }

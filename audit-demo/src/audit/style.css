@@ -51,3 +51,67 @@
 @media(max-width:700px){.audit-paper-scroll{padding:6px}.audit-paper{padding:15px;font-size:16px}.audit-paper h2{font-size:20px}.audit-paper h3{font-size:17px}.audit-paper p{margin:12px 0}.doc-footer{max-height:39dvh;overflow:auto}.viewer-strip{flex-wrap:wrap}}
 /* Keep file downloads above the full-row document button. */
 .doc-line .file-card .button{position:relative;z-index:1}
+
+/* The accent marks work that the recipient can do now. Receipt-only rows stay neutral. */
+.doc-line.has-task,.audit-row:has(.task-action){
+  background:#f2f7ff;box-shadow:inset 3px 0 #2867c4;
+}
+.doc-line.has-task:hover{background:#ebf3ff}
+.doc-line.has-task.is-returned,.audit-row:has(.revise){background:#fff6f0;box-shadow:inset 3px 0 #bf491e}
+.doc-line.has-task .doc-state{gap:16px;flex-wrap:wrap;justify-content:flex-end}
+.step-label,.receipt .step-label,.case-task-link{
+  display:inline-flex;align-items:center;gap:6px;line-height:19px;font-size:13px;
+}
+.step-label svg,.case-task-link svg{flex:none}
+.step-label.needed,.case-task-link{color:#164d99;font-weight:600}
+.step-label.revise{color:#9a3412;font-weight:600}
+.step-label.review,.status-receipt small{color:#4a5e77}
+.doc-line .task-action{position:relative;z-index:1}
+.button.task-action{padding:7px 13px;background:#154f98;border-color:#154f98;font-size:13px;white-space:normal}
+.button.task-action:hover:not(:disabled){background:#0d376c;border-color:#0d376c}
+.is-returned .task-action,.audit-row:has(.revise) .task-action{background:#9a3412;border-color:#9a3412}
+.status-receipt>span{gap:4px}
+.task-heading,.task-filters,.task-empty{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.task-heading .pending-text{margin:0}
+.task-filter{
+  display:inline-flex;align-items:center;gap:7px;color:#164d99;background:#f2f7ff;
+  border:1px solid #c5dafa;border-radius:6px;padding:6px 10px;font-size:13px;font-weight:500;
+}
+.task-filter b{font-weight:700}
+.task-filter:hover{background:#e5efff}
+.task-filter[aria-pressed=true]{background:#154f98;border-color:#154f98;color:white}
+.task-filter span{padding-left:8px;border-left:1px solid #ffffff70}
+.task-empty{padding:22px 20px;border-top:1px solid var(--line-soft);font-size:14px}
+.stats.with-tasks{grid-template-columns:repeat(4,minmax(0,1fr))}
+.stat.tasks .stat-ico{background:#e9f1ff;color:#164d99}
+.case-task-link{display:flex;width:fit-content;margin-top:4px}
+.case-task-link:hover{text-decoration:underline}
+@media(max-width:1000px){
+  .stats.with-tasks{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .doc-line.has-task .doc-state{flex-direction:column;gap:6px;align-items:flex-end;max-width:42%}
+}
+@media(max-width:800px){
+  .doc-line.has-task{display:grid;grid-template-columns:32px minmax(0,1fr);gap:10px;align-items:start}
+  .doc-line.has-task .doc-text{grid-column:2/-1}
+  .doc-line.has-task .doc-state{
+    grid-column:2/-1;max-width:none;flex-direction:row;justify-content:space-between;
+    align-items:center;gap:10px;
+  }
+  .case-row td:nth-child(4){flex-wrap:wrap}
+  .task-filter{flex-wrap:wrap;justify-content:center}
+  .task-filters{gap:8px}
+  .doc-line .minor{row-gap:2px}
+  .doc-line .minor .receipt-date{flex-basis:100%}
+  .doc-line .minor .receipt-date::before{content:none}
+}
+@media(max-width:510px){
+  .doc-line.has-task .doc-state{align-items:flex-start;flex-direction:column;gap:8px}
+  .button.task-action{padding:9px 12px}
+}
+.commission-task>.doc-line{background:#f2f7ff;box-shadow:inset 3px 0 #2867c4}
+.commission-task .doc-state.waiting{color:#164d99;font-weight:600}
+.commission-task .reply-line button.reply-link{background:#154f98;color:white;border-radius:6px;padding:7px 12px;font-weight:600;line-height:20px}
+.commission-task .reply-line button.reply-link:hover{background:#0d376c;text-decoration:none}
+.recommendation-case{margin:0;padding:0 20px 14px 68px;width:100%}
+.commission-task>.recommendation-case{background:#f2f7ff;box-shadow:inset 3px 0 #2867c4}
+@media(max-width:650px){.recommendation-case{padding-left:50px}}

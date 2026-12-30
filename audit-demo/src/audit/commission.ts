@@ -137,27 +137,45 @@ export function provision(s: State, at: string, day: string){
   }
 }
 
-export interface CommissionAnswer {requestId:string; text:string; leader:string; position:string; files:File[]}
+export interface CommissionAnswer {
+  requestId:string; text:string; leader:string; position:string; files:File[]; result?:string; kept?:string[];
+}
 export function answerCommission(s:State,id:string,input:CommissionAnswer,at:string,day:string) {
   const c=s.cases.find(c=>c.source==='objections'&&c.documents.some(d=>d.id===id));
   const d=c?.documents.find(d=>d.id===id&&!d.hidden);
-  if(!c||!d||!d.action||!['commission-request','draft-decision'].includes(d.kind))throw Error('Документ комиссии недоступен.');
+  if(!c||!d||!d.action||!['commission-request','draft-decision','recommendation'].includes(d.kind))throw Error('Документ комиссии недоступен.');
   if(!input.requestId.trim())throw Error('Не указан идентификатор ответа.');
   const repeat=d.replies.find(r=>r.id===input.requestId);
   if(repeat)return {id:repeat.id};
-  if(c.status==='closed'||d.action.closed||c.documents.some(doc=>doc.kind==='final-answer'))throw Error('Рассмотрение завершено.');
+  const execution=d.kind==='recommendation';
+  if(c.status==='closed'||d.action.closed||d.executedOn||(!execution&&c.documents.some(doc=>doc.kind==='final-answer'))||
+    c.documents.some(doc=>doc.sourceId===d.sourceId&&doc.version>d.version))throw Error('Рассмотрение завершено.');
   if(d.kind==='draft-decision'&&d.action.deadline&&day>d.action.deadline)throw Error('Срок представления замечаний истёк.');
   if(d.replies.length&&d.replies.at(-1)?.status!=='returned')throw Error('Ответ уже направлен.');
   if(!input.text.trim()||!input.leader.trim()||!input.position.trim())throw Error('Заполните текст, ФИО и должность руководителя.');
   if(input.files.length>10||input.files.some(f=>!f.size||f.size>8*1024**2)||input.files.reduce((n,f)=>n+f.size,0)>25*1024**2)
     throw Error('Приложите до 10 непустых файлов по 8 МБ, всего до 25 МБ.');
+  let kept:Attachment[]=[];
+  if(execution){
+    if(!input.result||!Object.hasOwn(executionResults.ru,input.result))throw Error('Выберите результат исполнения.');
+    const prior=c.documents.filter(doc=>doc.sourceId===d.sourceId&&doc.version<=d.version)
+      .flatMap(doc=>doc.replies).at(-1);
+    kept=[...new Set(input.kept)].map(id=>{
+      const file=prior?.attachments.find(x=>x.id===id);
+      if(!file||!s.files?.[id])throw Error('Вложение недоступно для этого исполнения.');
+      return file;
+    });
+    if(kept.length+input.files.length>10||input.files.some(f=>f.size>2*1024**2||!/[.](pdf|png|jpe?g|docx?|xlsx?|txt)$/i.test(f.name)))
+      throw Error('Приложите до 10 файлов по 2 МБ в допустимом формате.');
+  }
   const reply:Reply={id:input.requestId,type:'reply',decision:'answer',text:input.text.trim(),at,reviewedAt:at,reviewReason:null,
     actor:s.profile.actor,completed:null,pointId:null,leader:input.leader.trim(),leaderPosition:input.position.trim(),
-    signed:true,status:'accepted',attachments:input.files.map(f=>saveFile(s,f)),registeredOn:day,
+    executionResult:execution?input.result:null,
+    signed:true,status:'accepted',attachments:[...kept,...input.files.map(f=>saveFile(s,f))],registeredOn:day,
     registrationNumber:d.number+'-О'};
   d.action.pending=false;
   d.replies.push(reply);
-  if(c.applicant){
+  if(c.applicant&&!execution){
     if(d.kind==='commission-request'){
       append(s,c,at,day,'draft-decision','Проект решения','Предлагается учесть пояснения по дате поставки. При наличии замечаний направьте их в установленный срок.');
     }else{
@@ -166,4 +184,56 @@ export function answerCommission(s:State,id:string,input:CommissionAnswer,at:str
     }
   }
   return {id:reply.id};
+}
+
+export const executionResults={
+  "ru": {
+    "quality_control": "Признано соответствующим замечаниям/не соответствующим стандартам государственного аудита по итогу контроля качества второго уровня.",
+    "recheck": "Осуществляется перепроверка.",
+    "disciplinary": "Дисциплинарная ответственность и иные меры реагирования.",
+    "training": "Техническая учеба.",
+    "legislation": "Изменения в НПА.",
+    "other": "Другое"
+  },
+  "kk": {
+    "quality_control": "Екінші деңгейдегі сапаны бақылау қорытындысы бойынша ескертулерге сәйкес/мемлекеттік аудит стандарттарына сәйкес емес деп танылды.",
+    "recheck": "Қайта тексеру жүргізілуде.",
+    "disciplinary": "Тәртіптік жауапкершілік және өзге де ден қою шаралары.",
+    "training": "Техникалық оқу.",
+    "legislation": "НҚА-ға өзгерістер.",
+    "other": "Басқа"
+  }
+};
+
+// Isolated demonstration of the recommendation route. It never changes an audit or a complaint.
+export function provisionRecommendation(s:State,at:string,day:string){
+  if(s.cases.some(c=>c.id==='ak-53'))return;
+  const c:AuditCase={id:'ak-53',number:'АК-2026-053',title:'Рекомендация по результатам рассмотрения обращения',
+    source:'objections',issuer:'ДАВГА',start:day,end:null,applicant:false,category:null,status:'active',
+    documents:[],cross:false,parties:[],issues:[]};
+  s.cases.push(c);
+  const d=append(s,c,at,day,'recommendation','Рекомендация','Провести техническую учёбу по оформлению актов приёмки и сообщить о принятых мерах.');
+  d.basis='ДАВГА · учебный пример';
+  d.action!.deadline=dueOn(day,10);
+}
+
+export function reviewRecommendation(s:State,id:string,at:string,day:string){
+  const c=s.cases.find(x=>x.id==='ak-53');
+  const d=c?.documents.at(-1);
+  if(!c||!d||d.id!==id||d.kind!=='recommendation'||!d.action||d.action.pending||d.action.closed||!d.replies.length)
+    throw Error('Обновите карточку рекомендации.');
+  d.action.closed=true;
+  if(d.rework){
+    d.executedOn=day;
+    c.status='closed';
+    c.end=day;
+  }else{
+    const reason='Уточните дату обучения и укажите номер протокола.';
+    c.documents.push({...d,id:d.id+'-2',number:d.number+'-В1',version:2,rework:true,body:reason,detail:reason,
+      receivedAt:at,sentAt:at,issuedOn:day,replies:[],action:{...d.action,pending:true,closed:false,deadline:dueOn(day,15)}});
+  }
+  const latest=c.documents.at(-1)!;
+  s.feed.unshift({id:crypto.randomUUID(),sender:c.issuer,title:d.rework?'Исполнение принято':'Исполнение возвращено на доработку',
+    message:d.rework?c.number:latest.detail,target_url:'/checks/'+c.id+'?document='+latest.id,
+    created_at:at,is_read:false,event_type:'document'});
 }

@@ -5,6 +5,7 @@ import { Empty } from "./components/common";
 import { DocumentDialog } from "./components/DocumentDialog";
 import { LoginScreen } from "./components/LoginScreen";
 import { ResponseDialog } from "./components/ResponseDialog";
+import { ExecutionDialog, ExecutionReplyDialog } from "./components/Recommendations";
 import { ReviewReplyDialog, ReviewRespondDialog } from "./components/ReviewDocuments";
 import { Shell } from "./components/Shell";
 import { baseFilters, CabinetContext, findDocument, latestVersions, type Filters, type Modal } from "./context";
@@ -217,6 +218,10 @@ export function App() {
       {modal?.kind === "response" && <ResponseDialog key={"r" + modal.id} id={modal.id} onClose={close} />}
       {modal?.kind === "reviewRespond" && <ReviewRespondDialog key={"a" + modal.id} id={modal.id} onClose={close} />}
       {modal?.kind === "reviewReply" && <ReviewReplyDialog key={"v" + modal.id} id={modal.id} onClose={close} />}
+      {modal?.kind === "execution" && <ExecutionDialog key={"e" + modal.id} id={modal.id} onClose={close} />}
+      {modal?.kind === "executionReply" && (
+        <ExecutionReplyDialog key={"w" + modal.replyId} id={modal.id} replyId={modal.replyId} onClose={close} />
+      )}
       {toastNode}
     </CabinetContext.Provider>
   );

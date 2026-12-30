@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import * as api from "../api";
-import { canRespond, findComplaint, findDocument, isComplaintCase, needsReceipt, reviewState, useCabinet } from "../context";
+import { canRespond, findComplaint, findDocument, isComplaintCase, isRecommendation, needsReceipt, reviewState, useCabinet } from "../context";
 import { localDay, stampText } from "../format";
 import { Icon } from "../icons";
 import { Dialog, DialogHeader } from "./Dialog";
+import { RecommendationAction } from "./Recommendations";
 import { DocumentFiles } from "./ReviewDocuments";
 
 const fileName = (caseNumber: string, number: string, version: number) =>
@@ -41,7 +42,7 @@ export function DocumentDialog({ id, onClose }: { id: string; onClose: () => voi
   if (!found) return null;
   const { c, d, latest } = found;
   // Документ по рассмотрению обращения: ответ и замечания — в своём окне, окончательный ответ — только просмотр
-  const review = isComplaintCase(c)
+  const review = isComplaintCase(c) && !isRecommendation(d)
     ? reviewState(d, findComplaint(complaints, c.complaintId)?.status === "finalReceived"
       || c.documents.some((doc) => doc.kind === "final-answer"), localDay())
     : null;
@@ -61,7 +62,7 @@ export function DocumentDialog({ id, onClose }: { id: string; onClose: () => voi
 
   return (
     <Dialog className="document-modal" onClose={onClose}>
-      <DialogHeader title={d.title} sub={`${c.number} · № ${d.number} · ${t.version(d.version)}`} onClose={onClose} />
+      <DialogHeader title={d.rework ? t.recommendation.returnLetter("") : d.title} sub={`${c.number} · № ${d.number}${isRecommendation(d) ? "" : ` · ${t.version(d.version)}`}`} onClose={onClose} />
       <div className="viewer-strip">
         <span><Icon name="calendar" size={15} /> {t.sent(stampText(d.sentAt, lang))}</span>
         <div>
@@ -75,7 +76,8 @@ export function DocumentDialog({ id, onClose }: { id: string; onClose: () => voi
           )}
         </div>
       </div>
-      {latest ? (
+      {/* Письмо о возврате не заменяет рекомендацию — предупреждения о новой версии нет */}
+      {isRecommendation(d) ? null : latest ? (
         <div className="version-strip superseded">
           <Icon name="info" size={15} />
           <span>{t.supersededVersion(latest.version)}</span>
@@ -129,7 +131,7 @@ export function DocumentDialog({ id, onClose }: { id: string; onClose: () => voi
               <span className="receipt waiting"><Icon name="clock" size={17} />{t.waitingAck}</span>
             ) : <span />}
             <div className="actions">
-              {review ? (
+              {isRecommendation(d) ? <RecommendationAction item={found} /> : review ? (
                 <>
                   {review.canAct && (
                     <button type="button" className="button outline" onClick={() => open({ kind: "reviewRespond", id: d.id })}>

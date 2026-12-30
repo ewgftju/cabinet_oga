@@ -1,8 +1,11 @@
-import {mayRespond,directRequest,requestTimeout} from "../audit/domain";
-import { labelFor,statusFor } from "../audit/Actions";
+import { RecommendationReview } from "../audit/RecommendationReview";
+import { RecommendationLine } from "./Recommendations";
+import {mayRespond,nextTask,current,requestTimeout,type AuditDoc} from "../audit/domain";
+import { correcting, StepStatus, TaskButton } from "../audit/NextStep";
+import { labelFor } from "../audit/Actions";
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { canRespond, isComplaintCase, useCabinet } from "../context";
+import { canRespond, isComplaintCase, isRecommendation, useCabinet } from "../context";
 import { dateText, idLabel } from "../format";
 import { Icon } from "../icons";
 import type { AppealStatus, CaseStatus, Direction, Located } from "../types";
@@ -76,13 +79,21 @@ export function DocLine({ item, showCase = false, badges, metadataAction }:
   const { open, t, lang } = useCabinet();
   const { c, d } = item;
   // Документы по рассмотрению жалобы показываются со своими действиями и ведут в карточку жалобы
-  if (isComplaintCase(c)) return <ReviewDocLine item={item} showCase={showCase} />;
+  if (isRecommendation(d)) return <div className={nextTask(c,d)?"commission-task":""}>
+    <RecommendationLine item={item}/>
+    {c.id==="ak-53" && <RecommendationReview doc={d}/>}
+    {showCase && <Link className="case-ref recommendation-case" to={"/checks/"+c.id}>{c.number} · {c.title}</Link>}
+  </div>;
+  if (isComplaintCase(c)) return <div className={nextTask(c,d)?"commission-task":""}>
+    <ReviewDocLine item={item} showCase={showCase}/>
+  </div>;
   const versioned = d.version > 1 || !!d.previous?.length;
   const action = canRespond(item) ? d.action : null;
-  const label = action && labelFor(d);
+  const task=nextTask(c,d);
+  const appeal=current(d as AuditDoc,'appeal');
   const expired=requestTimeout(c,d);
   return (
-    <article className="doc-line">
+    <article className={"doc-line"+(task?" has-task"+(correcting(task)?" is-returned":""):"")}>
       <span className="pdf-mark" aria-hidden="true">PDF</span>
       <div className="doc-text">
         <div className="doc-heading">
@@ -95,35 +106,32 @@ export function DocLine({ item, showCase = false, badges, metadataAction }:
           <span>№ {d.number}</span>
           <span>{dateText(d.issuedOn ?? d.sentAt, lang)}</span>
           {versioned && <span>{t.version(d.version)}</span>}
+          {action && d.receipt && <span className="receipt-date">{t.acknowledged} {dateText(d.receipt.at,lang)}</span>}
+          {appeal && <span>{lang==="kk"?"Есепке қарсылықтармен қол қойылды":"Отчёт подписан с возражениями"}</span>}
           {metadataAction}
         </div>
         {showCase && <Link className="case-ref" to={"/checks/" + c.id}>{c.number} · {c.title}</Link>}
         {expired&&<div className="reply-line"><small className="pending-text">{expired}</small></div>}
-        {action && mayRespond(c,d) && (!expired||statusFor(d)) && (
+        {task && action?.deadline && task!=="points" && task!=="revisePoints" && (
+          <div className="reply-line"><small className="pending-text">{t.answerBy(dateText(action.deadline, lang))}</small></div>
+        )}
+        {!task && action && mayRespond(c,d) && (!expired||current(d as AuditDoc)) && (
           <div className="reply-line">
-            {/* Ответы по пунктам предписания — в разделе «Исполнение» дела, остальные действия — в окне ответа */}
             {action.type === "points" ? (
               <Link className="text-button reply-link" to={`/checks/${c.id}?tab=execution`}>
-                <Icon name="reply" size={14} />{label}
+                <Icon name="reply" size={14} />{labelFor(d)}
               </Link>
             ) : (
               <button type="button" className="text-button reply-link" onClick={() => open({ kind: "response", id: d.id })}>
-                <Icon name="reply" size={14} />{expired?"Просмотреть черновик":label}
+                <Icon name="reply" size={14} />{expired?"Просмотреть черновик":labelFor(d)}
               </button>
-            )}
-            {statusFor(d) && <small>{statusFor(d)}</small>}
-            {!expired && action.pending && action.deadline && (
-              <small className="pending-text">{t.answerBy(dateText(action.deadline, lang))}</small>
-            )}
-            {action.pending && d.replies.at(-1)?.status === "returned" && (
-              <small className="returned-chip">{t.returnedChip}</small>
             )}
           </div>
         )}
       </div>
-      <div className={"doc-state " + (d.receipt || (directRequest(c,d)&&!action?.pending) ? "done" : "waiting")}>
-        <Icon name={d.receipt || (directRequest(c,d)&&!action?.pending) ? "checkCircle" : "clock"} size={15} />
-        <span>{expired?'Срок истёк':directRequest(c,d) ? statusFor(d)||'Ожидает ответа' : d.receipt ? t.acknowledged : t.awaiting}</span>
+      <div className="doc-state">
+        <StepStatus item={item}/>
+        {task && <TaskButton item={item} task={task}/>}
       </div>
     </article>
   );

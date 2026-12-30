@@ -1,12 +1,13 @@
 import re
 
+from django.http import HttpResponse
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.views import actor_of
-from apps.cabinet import catalog, complaints, services
+from apps.cabinet import catalog, complaints, services, word
 from apps.cabinet.files import file_response
 from apps.core.i18n import language
 
@@ -61,7 +62,8 @@ class RepliesView(APIView):
 
     @doc(
         "Ответ объекта (multipart): requestId; по пунктам — pointId, text, completed, files; на запрос — "
-        "decision answer|refusal, text, files; решение — decision из action.options, text, files",
+        "decision answer|refusal, text, files (исполнение рекомендации — ещё executionResult, leader, "
+        "leaderPosition, keepFiles); решение — decision из action.options, text, files",
         request={"multipart/form-data": OpenApiTypes.OBJECT},
     )
     def post(self, request, pk):
@@ -69,6 +71,18 @@ class RepliesView(APIView):
             request.user.represented_id, pk, actor_of(request), request.data, request.FILES.getlist("files")
         )
         return Response(result)
+
+
+class ExecutionWordView(APIView):
+    @extend_schema(tags=TAG, summary="Печатная форма исполнения рекомендации в Word по значениям формы, без записи "
+                   "({text, leader, leaderPosition})", request=OpenApiTypes.OBJECT,
+                   responses={(200, word.MIME): OpenApiTypes.BINARY})
+    def post(self, request, pk):
+        services.owned_document(request.user.represented_id, pk)
+        text, leader, position = (str(request.data.get(key) or "") for key in ("text", "leader", "leaderPosition"))
+        content = word.execution(body=text, position=position, leader=leader,
+                                 organization=request.user.represented.name, executor=request.user.full_name)
+        return HttpResponse(content, content_type=word.MIME, headers={"Cache-Control": "no-store"})
 
 
 class ComplaintsView(APIView):

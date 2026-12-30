@@ -1,9 +1,10 @@
+import {StepStatus,TaskButton} from './NextStep';
 import {useState} from 'react';
 import {Dialog, DialogHeader} from '../components/Dialog';
 import {findDocument, useCabinet} from '../context';
 import type {CabinetDocument,Inspection} from '../types';
 import {dateText, stampText} from '../format';
-import {requestTimeout,missingBasis,mayRespond,blank, current, dispatch, routeName, stateLabels, today, type Answer,type AuditCase,type AuditDoc, type Line,type Packet} from './domain';
+import {nextTask,requestTimeout,missingBasis,mayRespond,blank, current, dispatch, routeName, stateLabels, today, type Answer,type AuditCase,type AuditDoc, type Line,type Packet} from './domain';
 import {change} from './store';
 
 export function labelFor(item:CabinetDocument){
@@ -12,15 +13,9 @@ export function labelFor(item:CabinetDocument){
   if(d.kind==='prescription')return 'Исполнение пунктов';
   if(d.kind==='conclusion')return 'Ответ о принятых мерах';
   if(d.kind==='request')return a&&a.stage!=='draft'?'Открыть ответ':'Предоставить сведения или отказать';
-  if(appeal)return 'Возражения · '+stateLabels[appeal.stage];
-  if(a)return a.choice==='sign'?'Подписано без возражений':'Подписано с возражениями';
+  if(appeal)return 'Открыть возражения';
+  if(a)return 'Посмотреть решение о подписании';
   return d.kind==='report'?'Подписать отчёт':'Подписать акт';
-}
-export function statusFor(item:CabinetDocument){
-  const d=item as AuditDoc;
-  const a=current(d,'appeal')??current(d,d.kind==='conclusion'?'measures':'reply');
-  if(!a||d.action?.type==='decision')return '';
-  return stateLabels[a.stage];
 }
 export function Downloads({files}:{files:File[]}){
   return <div className="audit-files">{files.map((f,i)=><button key={i} type="button" className="text-button" onClick={()=>{
@@ -134,6 +129,7 @@ function Work({c,d,name,onClose}:{c:AuditCase;d:AuditDoc;name:string;onClose:()=
 export function AuditExecution({item}:{item:Inspection}){
   const c=item as AuditCase,{open}=useCabinet();
   const d=c.documents.find(x=>x.kind==='prescription')!, conclusion=c.documents.find(x=>x.kind==='conclusion');
+  const measuresTask=conclusion&&nextTask(c,conclusion);
   return <section className="panel"><div className="panel-heading"><h2>{d.title} № {d.number}</h2></div>
     {c.source==='sva'&&(c.status!=='closed'||current(d,'respond'))&&<div className="audit-section audit-row">
       <div><strong>Ответ на предписание СВА</strong><p>{current(d,'respond')?stateLabels[current(d,'respond')!.stage]:'Текст или файл по предписанию в целом'}</p></div>
@@ -145,10 +141,12 @@ export function AuditExecution({item}:{item:Inspection}){
       return <div key={p.id} className="audit-section audit-row"><div><strong>Пункт {i+1}. {p.text}</strong>
         <p>Срок до {dateText(p.deadline,'ru')} · {a?stateLabels[a.stage]:'Ожидается ответ'}</p>
         {a?.reason&&<div className="audit-note">{a.reason}</div>}</div>
-        <button className="button outline" disabled={!d.receipt} onClick={()=>open({kind:'response',id:d.id,taskKey:p.id})}>
-        {a&&a.stage!=='returned'&&a.stage!=='draft'?'Открыть ответ':'Сообщить о мерах'}</button></div>
+        <button className={a?.stage==='returned'?'button primary':'button outline'} disabled={!d.receipt} onClick={()=>open({kind:'response',id:d.id,taskKey:p.id})}>
+        {a?.stage==='returned'?'Исправить сведения':a?.stage==='draft'?'Продолжить ответ':a?'Открыть ответ':'Сообщить о мерах'}</button></div>
     })}
-    {conclusion&&<div className="audit-section audit-row"><strong>Ответ о принятых мерах по делу</strong>
-      <button className="button outline" onClick={()=>open({kind:conclusion.receipt?'response':'document',id:conclusion.id})}>{conclusion.receipt?'Открыть ответ':'Ознакомиться с основанием'}</button></div>}
+    {conclusion&&<div className="audit-section audit-row"><div><strong>Ответ о принятых мерах по делу</strong>
+      <p><StepStatus item={{c,d:conclusion}}/></p></div>
+      {measuresTask?<TaskButton item={{c,d:conclusion}} task={measuresTask}/>:
+        <button className="button outline" onClick={()=>open({kind:conclusion.receipt?'response':'document',id:conclusion.id})}>{conclusion.receipt?'Открыть ответ':'Ознакомиться с основанием'}</button>}</div>}
   </section>
 }

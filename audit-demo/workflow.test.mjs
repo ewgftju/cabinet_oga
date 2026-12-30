@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {acknowledge,seed,blank,lookup,current,dispatch,recordParty,today,upgradeAudits,requestTimeout} from "./src/audit/domain.ts";
-import {provision,answerCommission,dueOn} from "./src/audit/commission.ts";
+import {acknowledge,seed,blank,lookup,current,dispatch,recordParty,today,upgradeAudits,requestTimeout,nextTask,openPoints} from "./src/audit/domain.ts";
+import {provision,answerCommission,dueOn,provisionRecommendation,reviewRecommendation} from "./src/audit/commission.ts";
 const file=new File(["test"],"file.pdf",{type:"application/pdf"});
 function scenario(id="vga-38"){
  const s=seed(), c=s.cases.find(x=>x.id===id);
@@ -123,10 +123,12 @@ test('АК — проект и срок замечаний, идемпотент
  const c=s.cases.find(c=>c.id==='ak-51'),d=c.documents[0];
  assert.throws(()=>acknowledge(s,d.id));assert.equal(d.attachments.length,1);
  for(const key of ['leader','position','requestId','text'])assert.throws(()=>answerCommission(s,d.id,{...answer,[key]:' '},at,day));
+ assert.equal(nextTask(c,d),'commission');
  const send=()=>answerCommission(s,d.id,answer,at,day);
  assert.deepEqual(send(),send());assert.equal(c.documents.length,2);assert.equal(d.replies.length,1);
  assert.equal(d.replies[0].attachments.length,1);
  const draft=c.documents[1];assert.equal(draft.action.deadline,'2027-01-05');
+ assert.equal(nextTask(c,d),undefined);assert.equal(nextTask(c,draft),undefined);
  const remark=date=>answerCommission(s,draft.id,{...answer,requestId:'remark'},at,date);
  assert.throws(()=>remark('2027-01-06'));remark(dueOn(day));
  assert.equal(c.status,'closed');assert.equal(c.documents.at(-1).kind,'final-answer');
@@ -173,4 +175,89 @@ test('Срок, истёкший после отправки, не отменя�
  act(d,'reply','send',{rows:[{...d.points[0],files:[],note:'Доставлено'}]});
  d.action.deadline='2020-01-01';
  assert.equal(requestTimeout(c,d),'');act(d,'reply','review');assert.equal(current(d).stage,'accepted');
+});
+
+for(const id of ['vga-38','sva-37'])test(id+' — после повторного входа видна подпись, затем подготовка и отправка возражений',()=>{
+  const {c,s,doc,ack,act}=scenario(id), d=doc('report');
+  const reload=()=>{const {c,d:report}=lookup(structuredClone(s),d.id);return nextTask(c,report)};
+  assert.equal(reload(),undefined);ack(d);assert.equal(reload(),'signReport');
+  assert.equal(nextTask(c,doc('instruction')),undefined);
+  act(d,'reply','sign',{choice:'object',text:'Замечание'});assert.equal(reload(),'appealDraft');
+  act(d,'appeal','sign',{points:['0'],text:'Поставка подтверждена'});assert.equal(reload(),'sendAppeal');
+  assert.equal(current(d,'appeal').sentAt,undefined);
+  act(d,'appeal','send');assert.equal(reload(),undefined);
+  act(d,'appeal','review');assert.equal(reload(),undefined);
+  assert.equal(nextTask(c,doc('result')),undefined);
+});
+test('Подпись без возражений завершает работу с отчётом, акт не порождает проект возражений',()=>{
+  const main=scenario(), report=main.doc('report');
+  main.ack(report);main.act(report,'reply','sign',{choice:'sign'});
+  assert.equal(nextTask(main.c,report),undefined);
+  const {c,doc,ack,act}=scenario('sva-28'),d=doc('act');
+  assert.equal(nextTask(c,d),undefined);ack(d);assert.equal(nextTask(c,d),'signAct');
+  act(d,'reply','sign',{choice:'object',text:'Уточнение'});assert.equal(nextTask(c,d),undefined);
+});
+test('Требования по актуальной версии, по встречному аудиту и по истечении срока',()=>{
+  const {c,doc,ack,act}=scenario(),d=doc('request');
+  assert.equal(nextTask(c,c.documents.find(x=>x.kind==='request')),undefined);
+  assert.equal(nextTask(c,d),undefined);ack(d);assert.equal(nextTask(c,d),'answer');
+  act(d,'reply','draft');assert.equal(nextTask(c,d),'requestDraft');
+  d.action.deadline='2001-01-01';assert.equal(nextTask(c,d),undefined);
+  const cross=scenario('vga-29'), request=cross.doc('request');
+  assert.equal(nextTask(cross.c,request),'answer');
+  cross.act(request,'reply','send',{rows:request.points.map(p=>({...p,note:'Сведения',files:[]}))});
+  assert.equal(nextTask(cross.c,request),undefined);
+});
+test('Два основания, подпись, новая редакция, отправка и возврат ответа о мерах',()=>{
+  const {c,doc,act,ack}=scenario('sva-37'),d=doc('conclusion'),order=doc('prescription');
+  const step=()=>nextTask(c,d),edit=task=>act(d,'measures',task,{text:'Сведения'});
+  ack(d);assert.equal(step(),undefined);ack(order);assert.equal(step(),'measures');
+  edit('draft');assert.equal(step(),'measuresDraft');
+  edit('sign');assert.equal(step(),'sendMeasures');
+  edit('send');assert.equal(step(),undefined);
+  edit('review');assert.equal(step(),'reviseMeasures');
+  edit('sign');assert.equal(step(),'sendMeasures');edit('reopen');assert.equal(step(),'measuresDraft');
+  edit('sign');edit('send');edit('review');assert.equal(step(),undefined);
+});
+test('Один документ учитывается один раз, возврат пункта возобновляет работу',()=>{
+  const {c,doc,ack,act}=scenario('sva-37'),d=doc('prescription');
+  act(d,'respond','draft',{text:'Черновик'});assert.equal(nextTask(c,d),'svaDraft');
+  act(d,'respond','send',{text:'Ответ'});assert.equal(nextTask(c,d),undefined);
+  ack(d);assert.equal(nextTask(c,d),'points');assert.equal(openPoints(d).length,2);
+  assert.equal(c.documents.filter(x=>nextTask(c,x)).length,1);
+  for(const {id} of d.points)act(d,id,'send',{text:'Исполнено',rows:[{id,date:today(),files:[]}],files:[file]});
+  assert.equal(nextTask(c,d),undefined);
+  act(d,d.points[0].id,'review');assert.equal(nextTask(c,d),'revisePoints');assert.equal(openPoints(d).length,1);
+  act(d,'respond','draft',{text:'Дополнение'});assert.equal(nextTask(c,d),'revisePoints');
+});
+test('Закрытые дела, скрытые документы и недоступные действия не попадают в очередь',()=>{
+  for(const id of ['sva-19','vga-20','sva-41','vga-42']){
+    const {c}=scenario(id);assert.equal(c.documents.some(d=>nextTask(c,d)),false);
+  }
+  const {c,doc,ack}=scenario(),d=doc('report');ack(d);
+  d.action.closed=true;assert.equal(nextTask(c,d),undefined);
+});
+test('Рекомендация ДАВГА не меняет дела аудита. Письмо о возврате повторно открывает один документ',()=>{
+  const {s,ack,doc,act}=scenario();
+  const report=doc('report');ack(report);act(report,'reply','sign',{choice:'object',text:'Сохранить'});
+  const history=structuredClone(report.history);provision(s,at,day);
+  provisionRecommendation(s,at,day);provisionRecommendation(s,at,day);
+  assert.equal(s.cases.length,11);assert.deepEqual(report.history,history);
+  const c=s.cases.find(c=>c.id==='ak-53'),d=c.documents[0], form={...answer,result:'training'};
+  assert.equal(nextTask(c,d),'recommendation');
+  assert.throws(()=>answerCommission(s,d.id,answer,at,day),/результат/);
+  assert.throws(()=>answerCommission(s,d.id,{...form,kept:['foreign']},at,day),/недоступно/);
+  assert.throws(()=>answerCommission(s,d.id,{...form,files:[new File(['test'],'test.exe')]},at,day));
+  answerCommission(s,d.id,form,at,day);answerCommission(s,d.id,form,at,day);
+  assert.equal(d.replies.length,1);assert.equal(nextTask(c,d),undefined);
+  reviewRecommendation(s,d.id,at,day);
+  const second=c.documents[1];
+  assert.equal(second.version,2);assert.equal(nextTask(c,d),undefined);assert.equal(nextTask(c,second),'reviseRecommendation');
+  assert.throws(()=>reviewRecommendation(s,d.id,at,day));
+  const attachment=d.replies[0].attachments[0];
+  answerCommission(s,second.id,{...form,files:[],kept:[attachment.id],requestId:'second'},at,day);
+  assert.deepEqual(second.replies[0].attachments,[attachment]);
+  assert.equal(nextTask(c,second),undefined);reviewRecommendation(s,second.id,at,day);
+  assert.equal(second.executedOn,day);assert.equal(c.status,'closed');assert.equal(nextTask(c,second),undefined);
+  assert.throws(()=>answerCommission(s,second.id,{...form,requestId:'repeat'},at,day));
 });

@@ -335,3 +335,63 @@ export function recordParty(s:State,id:string,mode:'none'|'add'|'receipt'|'posit
   }
   addLog(s,c,({none:'Подтверждено отсутствие третьих лиц',add:'Зарегистрировано уведомление третьему лицу',receipt:'Подтверждено получение уведомления',position:'Зарегистрирована позиция третьего лица'})[mode],d);
 }
+
+// The receipt is a fact about one version. The task is derived from its answers every time the
+// case is opened. Never persist a second "needs signature" flag next to the answer history.
+export type NextTask =
+  | 'signReport' | 'signAct' | 'appealDraft' | 'sendAppeal'
+  | 'answer' | 'requestDraft' | 'measures' | 'measuresDraft' | 'reviseMeasures' | 'sendMeasures'
+  | 'points' | 'revisePoints' | 'svaDraft' | 'commission' | 'recommendation' | 'reviseRecommendation';
+
+export function openPoints(d:AuditDoc) {
+  return d.points.filter(p=>{
+    const a=current(d,p.id);
+    return !a || a.stage==='returned' || a.stage==='draft';
+  });
+}
+
+/** One row per current document. Reading and the next executable action are separate queues. */
+export function nextTask(c:Inspection, item:CabinetDocument):NextTask | undefined {
+  const d=item as AuditDoc;
+  if(!d.action || d.action.closed || c.status==='closed' || d.hidden ||
+      c.documents.some(x=>!(x as AuditDoc).hidden && x.sourceId===d.sourceId && x.version>d.version))return;
+  if(c.source==='objections'){
+    if(d.kind==='recommendation'&&d.action.pending&&!d.executedOn)
+      return d.rework?'reviseRecommendation':'recommendation';
+    // Remarks on a draft decision are optional. Only a direct request requires an answer.
+    if(d.kind==='commission-request' && d.action.pending && !c.documents.some(x=>x.kind==='final-answer'))
+      return 'commission';
+    return;
+  }
+  if(c.source!=='vga'&&c.source!=='sva')return;
+  const svaDraft=d.kind==='prescription'&&c.source==='sva'&&current(d,'respond')?.stage==='draft';
+  if(svaDraft&&!d.receipt)return 'svaDraft';
+  if(!mayRespond(c,d)||requestTimeout(c,d))return;
+  const a=current(d);
+  if(d.action.type==='decision'){
+    if(!a)return d.kind==='report'?'signReport':'signAct';
+    if(d.kind==='report'&&a.choice==='object'){
+      const appeal=current(d,'appeal');
+      if(appeal?.stage==='draft')return 'appealDraft';
+      if(appeal?.stage==='signed')return 'sendAppeal';
+    }
+  }
+  if(d.kind==='request'){
+    if(!a)return 'answer';
+    if(a.stage==='draft')return 'requestDraft';
+    // A failed review produces another linked request. The earlier reply is immutable.
+  }
+  if(d.kind==='conclusion'&&!missingBasis(c as AuditCase)){
+    const measures=current(d,'measures');
+    if(!measures)return 'measures';
+    if(measures.stage==='draft')return 'measuresDraft';
+    if(measures.stage==='returned')return 'reviseMeasures';
+    if(measures.stage==='signed')return 'sendMeasures';
+  }
+  if(d.kind==='prescription'){
+    const points=openPoints(d);
+    if(points.some(p=>current(d,p.id)?.stage==='returned'))return 'revisePoints';
+    if(svaDraft)return 'svaDraft';
+    if(points.length)return 'points';
+  }
+}

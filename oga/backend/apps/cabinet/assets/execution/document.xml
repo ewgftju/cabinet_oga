@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p>
+      <w:pPr><w:spacing w:line="260" w:lineRule="auto" w:after="460"/><w:ind w:left="0" w:firstLine="0"/><w:jc w:val="left"/></w:pPr>
+      <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="28"/></w:rPr><w:t xml:space="preserve">{date} № {number}</w:t></w:r>
+    </w:p>
+    <w:p>
+      <w:pPr><w:spacing w:line="260" w:lineRule="auto" w:after="520"/><w:ind w:left="4740" w:firstLine="0"/><w:jc w:val="left"/></w:pPr>
+      <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="28"/></w:rPr><w:t xml:space="preserve">{recipient}</w:t></w:r>
+    </w:p>
+    <w:p>
+      <w:pPr><w:spacing w:line="260" w:lineRule="auto" w:after="670"/><w:ind w:left="0" w:firstLine="700"/><w:jc w:val="left"/></w:pPr>
+      <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="28"/></w:rPr><w:t xml:space="preserve">{body}</w:t></w:r>
+    </w:p>
+    <w:tbl>
+      <w:tblPr><w:tblW w:w="9354" w:type="dxa"/><w:tblLayout w:type="fixed"/></w:tblPr>
+      <w:tblGrid><w:gridCol w:w="5030"/><w:gridCol w:w="4324"/></w:tblGrid>
+      <w:tr><w:trPr><w:cantSplit/></w:trPr>
+      <w:tc><w:tcPr><w:tcW w:w="5030" w:type="dxa"/></w:tcPr>
+    <w:p>
+      <w:pPr><w:spacing w:line="260" w:lineRule="auto" w:after="0"/><w:ind w:left="0" w:firstLine="0"/><w:jc w:val="left"/></w:pPr>
+      <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="28"/></w:rPr><w:t xml:space="preserve">{position}</w:t></w:r>
+    </w:p>
+      </w:tc>
+      <w:tc><w:tcPr><w:tcW w:w="4324" w:type="dxa"/></w:tcPr>
+    <w:p>
+      <w:pPr><w:spacing w:line="260" w:lineRule="auto" w:after="0"/><w:ind w:left="0" w:firstLine="0"/><w:jc w:val="right"/></w:pPr>
+      <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="28"/></w:rPr><w:t xml:space="preserve">{signer}</w:t></w:r>
+    </w:p>
+      </w:tc>
+      </w:tr>
+    </w:tbl>
+    <w:p>
+      <w:pPr><w:spacing w:line="260" w:lineRule="auto" w:after="320"/><w:ind w:left="0" w:firstLine="0"/><w:jc w:val="left"/></w:pPr>
+      <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:sz w:val="28"/></w:rPr><w:t xml:space="preserve"></w:t></w:r>
+    </w:p>
+    <w:p>
+      <w:pPr><w:spacing w:line="260" w:lineRule="auto" w:after="0"/><w:ind w:left="0" w:firstLine="0"/><w:jc w:val="left"/></w:pPr>
+      <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="22"/></w:rPr><w:t xml:space="preserve">Орын.: {executor}</w:t></w:r>
+    </w:p>
+    <w:p>
+      <w:pPr><w:spacing w:line="260" w:lineRule="auto" w:after="0"/><w:ind w:left="0" w:firstLine="0"/><w:jc w:val="left"/></w:pPr>
+      <w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/><w:b/><w:sz w:val="22"/></w:rPr><w:t xml:space="preserve">Тел.: {phone}</w:t></w:r>
+    </w:p>
+    <w:sectPr>
+      <w:pgSz w:w="11906" w:h="16838"/>
+      <w:pgMar w:top="1134" w:right="851" w:bottom="1134" w:left="1701" w:header="560" w:footer="560" w:gutter="0"/>
+    </w:sectPr>
+  </w:body>
+</w:document>

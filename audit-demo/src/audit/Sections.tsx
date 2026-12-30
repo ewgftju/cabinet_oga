@@ -1,8 +1,9 @@
+import {StepStatus,TaskButton} from "./NextStep";
 import {useEffect,useState} from 'react';
 import {useCabinet} from '../context';
-import {Picker, Upload, Downloads, labelFor, statusFor} from './Actions';
+import {Picker, Upload, Downloads, labelFor} from './Actions';
 import {db, change,reset} from './store';
-import {recordParty, today,current,stateLabels,type Event,type Party,type AuditCase} from './domain';
+import {recordParty, today,current,nextTask,type Event,type Party,type AuditCase} from './domain';
 import {dateText,stampText} from '../format';
 import type {Inspection} from '../types';
 
@@ -23,16 +24,23 @@ export function Outgoing({item}:{item:Inspection}){
   const order=c.documents.find(x=>x.kind==='prescription'&&current(x,'respond'));
   const appeal=report&&current(report,'appeal');
   const rows=c.documents.filter(x=>x.kind==='request'&&current(x));
+  const reportTask=report&&nextTask(c,report), measuresTask=conclusion&&nextTask(c,conclusion);
   return <section className="panel"><div className="panel-heading"><h2>Ответы и возражения</h2></div>
     {report&&<div className="audit-section audit-row"><div><strong>Возражения к аудиторскому отчёту</strong>
-      <p>{appeal?'Апелляционная комиссия · '+stateLabels[appeal.stage]:current(report)?'Отчёт подписан без возражений.':'Проект будет создан при подписании отчёта с возражениями.'}</p></div>
-      <button className="button outline" onClick={()=>open({kind:appeal?'response':'document',id:report.id})}>{appeal?'Открыть возражения':'Открыть отчёт'}</button></div>}
-    {conclusion&&<div className="audit-section audit-row"><div><strong>Ответ о принятых мерах</strong><p>{statusFor(conclusion)||'Ответ аудитору по заключению и решению'}</p></div>
-      <button className="button outline" onClick={()=>open({kind:conclusion.receipt?'response':'document',id:conclusion.id})}>{conclusion.receipt?'Открыть ответ':'Ознакомиться с основанием'}</button></div>}
-    {order&&<div className="audit-section audit-row"><div><strong>Ответ на предписание СВА № {order.number}</strong><p>{stateLabels[current(order,'respond')!.stage]}</p></div>
+      <p>{appeal||reportTask?<StepStatus item={{c,d:report}}/>:current(report)?'Отчёт подписан без возражений.':'Проект будет создан при подписании отчёта с возражениями.'}</p></div>
+      {reportTask?<TaskButton item={{c,d:report}} task={reportTask}/>:
+        <button className="button outline" onClick={()=>open({kind:appeal?'response':'document',id:report.id})}>{appeal?'Открыть возражения':'Открыть отчёт'}</button>}</div>}
+    {conclusion&&<div className="audit-section audit-row"><div><strong>Ответ о принятых мерах</strong><p><StepStatus item={{c,d:conclusion}}/></p></div>
+      {measuresTask?<TaskButton item={{c,d:conclusion}} task={measuresTask}/>:
+        <button className="button outline" onClick={()=>open({kind:conclusion.receipt?'response':'document',id:conclusion.id})}>{conclusion.receipt?'Открыть ответ':'Ознакомиться с основанием'}</button>}</div>}
+    {order&&<div className="audit-section audit-row"><div><strong>Ответ на предписание СВА № {order.number}</strong><p>{current(order,'respond')!.stage==='draft'?'Черновик ответа в СВА':'Ответ направлен в СВА'}</p></div>
       <button className="button outline" onClick={()=>open({kind:'response',id:order.id,taskKey:'respond'})}>Открыть ответ на предписание</button></div>}
-    {rows.map(d=><div key={d.id} className="audit-section audit-row"><div><strong>Ответ на требование № {d.number}</strong><p>{statusFor(d)}</p></div>
-      <button className="button outline" onClick={()=>open({kind:'response',id:d.id})}>{labelFor(d)}</button></div>)}
+    {rows.map(d=>{
+      const task=nextTask(c,d);
+      return <div key={d.id} className="audit-section audit-row"><div><strong>Ответ на требование № {d.number}</strong><p><StepStatus item={{c,d}}/></p></div>
+        {task?<TaskButton item={{c,d}} task={task}/>:
+          <button className="button outline" onClick={()=>open({kind:'response',id:d.id})}>{labelFor(d)}</button>}</div>
+    })}
   </section>
 }
 export function ThirdParties({item}:{item:Inspection}){

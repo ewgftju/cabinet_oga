@@ -1,33 +1,28 @@
+import article from './article-155.ru.json';
 import {get,set,update} from 'idb-keyval';
-import {answerCommission,provision,provisionRecommendation,executionResults} from './commission';
-import {seed,upgradeAudits,today,lookup,addLog,acknowledge,now,type State} from './domain';
+import {answerCommission,executionResults} from './commission';
+import {today,lookup,addLog,acknowledge,now,type State} from './domain';
 import type {Catalog,Complaints,Methods,ComplaintPayload,ComplaintDraft,SubmittedComplaint,Cabinet} from '../types';
 import {requestLang} from '../i18n';
 
-const key='saq-oga-personal-demo-v1';
-// v1 had no incoming commission cases. Enrich saved cases in place, without resetting the database.
-function upgrade(s:State){
-  if(s.revision===3)return s;
-  const at=now();
-  if(s.revision!==2){
-    upgradeAudits(s);
-    provision(s,at,today(at));
-  }
-  provisionRecommendation(s,at,today(at));
-  s.revision=3;
-  return s;
-}
+import {initialState,profileKey,professions,upgrade} from './training';
+import {filing,sendPoint} from './professional';
+
+const selection='saq-oga-demo-profile';
+const active=profileKey(new URL(location.href),sessionStorage.getItem(selection));
+sessionStorage.setItem(selection,active);
+const key='saq-oga-personal-demo-v1'+(active==='state'?'':'-'+active);
 export async function change<T>(mutate:(db:State)=>T):Promise<T>{
   let result!:T;
   await update<State>(key, existing=>{
-    const state=upgrade(existing??seed());
+    const state=upgrade(existing??initialState(active),active);
     result=mutate(state);
     return state;
   });
   return result;
 }
-export async function db():Promise<State>{const s=await get<State>(key);return s?.revision===3?s:change(s=>s)}
-export async function reset(){await set(key,upgrade(seed()));location.assign('/checks')}
+export async function db():Promise<State>{const s=await get<State>(key);return s?.revision===4?s:change(s=>s)}
+export async function reset(){await set(key,upgrade(initialState(active),active));location.assign('/checks?object='+active)}
 export const methods=async():Promise<Methods>=>({keycloak:false});
 export async function catalog():Promise<Catalog>{
   const kk=requestLang()==='kk';
@@ -36,7 +31,8 @@ export async function catalog():Promise<Catalog>{
     sva:{name:kk?'Ішкі аудит қызметі':'Служба внутреннего аудита',short:kk?'ІАҚ':'СВА'},
     prof:{name:kk?'Профилактикалық бақылау':'Профилактический контроль',short:'ПК'},
     objections:{name:kk?'Апелляциялық комиссия':'Апелляционная комиссия',short:'АК'}},
-    sectors:{state:kk?'Мемлекеттік сектор':'Государственный сектор'},professions:{},
+    sectors:{state:kk?'Мемлекеттік сектор':'Государственный сектор',
+      quasi:kk?'Квазимемлекеттік сектор':'Квазигосударственный сектор',private:kk?'Жеке сектор':'Частный сектор'},professions:professions(kk),
     caseStatuses:kk?{active:'Жұмыста',execution:'Орындауда',closed:'Аяқталды'}:{active:'В работе',execution:'На исполнении',closed:'Завершена'},
     kinds:{vga:{},sva:{},prof:{},objections:{}},actions:{points:'Ответ по пунктам',reply:'Ответ',decision:'Подписание'},
     replyDecisions:{answer:'Ответ',refusal:'Отказ'},decisions:{sign:'Подписать без возражений','sign-with-objections':'Подписать с возражениями'},
@@ -47,9 +43,17 @@ function syncFiles(db:State){
   for (const [id,url] of urls)if(!db.files?.[id]){URL.revokeObjectURL(url);urls.delete(id)}
   for (const [id,file] of Object.entries(db.files??{}))if(!urls.has(id))urls.set(id,URL.createObjectURL(file));
 }
+function includeArticle(d:{kind:string;detail:string}){
+  if(d.kind==='article-155')d.detail=[article.title,...article.paragraphs.map(p=>p.text)].join('\n');
+}
 export async function cabinet(_lang?:string):Promise<Cabinet>{
   const s=await db();
   syncFiles(s);
+  for(const c of s.cases)for(const d of c.documents)includeArticle(d);
+  for(const c of s.cases)for(const d of c.documents)if(d.complaint){
+    d.complaint.available=!!d.complaint.deadline&&d.complaint.deadline>=today()&&c.status!=='closed'&&
+      !c.documents.some(x=>!x.hidden&&x.sourceId===d.sourceId&&x.version>d.version);
+  }
   return {profile:s.profile,cases:s.cases.map(c=>({...c,documents:c.documents.filter(d=>!d.hidden)}))};
 }
 export const receipt=(id:string)=>change(s=>acknowledge(s,id));
@@ -60,32 +64,46 @@ export async function feed(count:number,_bell:boolean){
 }
 export const read=(id?:string)=>change(s=>{for(const row of s.feed)if(!id||id===row.id)row.is_read=true});
 export async function pdf(id:string){
-  const {c,d}=lookup(await db(),id);
+  const s=await db(),{c,d}=lookup(s,id);
   const print=await import('./print');
-  const url=await print.pdf(c,d);
+  includeArticle(d);
+  const url=await print.pdf(c,d,s.profile);
   await change(s=>{const info=lookup(s,id);const prev=s.log[0];if(prev?.docId!==id||prev?.label!=='Открыта печатная форма'||Date.parse(now())-Date.parse(prev.at)>900)addLog(s,info.c,'Открыта печатная форма',info.d)});
   return url;
 }
-// В учебном профиле госсектора нет жалоб частного сектора и внешней авторизации.
 export class ApiError extends Error{status=0;code=""}
-export const complaints=async():Promise<Complaints>=>({submitted:[],drafts:[]});
-const unavailable=():never=>{throw Error('Недоступно для учебного объекта государственного сектора.')};
+const originals=new Map<string,string>();
+export async function complaints():Promise<Complaints>{
+  const s=await db();
+  const list=s.complaints??{submitted:[],drafts:[]};
+  for(const record of list.submitted){
+    if(!originals.has(record.id)){
+      const {c,d}=lookup(s,record.target.documentId);
+      const print=await import('./print');
+      originals.set(record.id,await print.pdf(c,d,s.profile,record));
+    }
+  }
+  return list;
+}
 export const loginUrl=(_target:string)=>'/checks';
 export const logout=async()=>({redirectTo:'/checks'});
 export const attachmentUrl=(id:string)=>urls.get(id)??'#';
 export const documentAttachmentUrl=attachmentUrl;
-export const complaintOriginalUrl=(_id:string,_download?:boolean)=>'#';
+export const complaintOriginalUrl=(id:string,_download?:boolean)=>originals.get(id)??'#';
 export const complaintFileUrl=attachmentUrl;
-export const saveComplaintDraft=async(_id:string,_data:ComplaintPayload,_files:Map<string,File[]>):Promise<{draft:ComplaintDraft}>=>unavailable();
-export const submitComplaint=async(_id:string,_data:ComplaintPayload,_files:Map<string,File[]>):Promise<{complaint:SubmittedComplaint}>=>unavailable();
+export const saveComplaintDraft=async(_id:string,_data:ComplaintPayload,_files:Map<string,File[]>):Promise<{draft:ComplaintDraft}>=>change(s=>({draft:filing(s,_id,_data,_files,false)}));
+export const submitComplaint=async(_id:string,_data:ComplaintPayload,_files:Map<string,File[]>):Promise<{complaint:SubmittedComplaint}>=>change(s=>({complaint:filing(s,_id,_data,_files,true)}));
 export const sendReply=async(id:string,form:FormData)=>{
   const value=(name:string)=>String(form.get(name)??'');
   const at=now();
-  return change(s=>answerCommission(s,id,{
+  return change(s=>{
+    if(lookup(s,id).c.source==='prof')return sendPoint(s,id,form);
+    return answerCommission(s,id,{
     result:value('executionResult'),kept:form.getAll('keepFiles').map(String),
     requestId:value('requestId'),text:value('text'),leader:value('leader'),position:value('leaderPosition'),
     files:form.getAll('files').filter((entry):entry is File=>entry instanceof File)
-  },at,today(at)));
+  },at,today(at));
+  });
 };
 export {receipt as acknowledge,notifications as notificationCount,feed as notificationFeed,read as markAllNotifications,read as markNotification};
 

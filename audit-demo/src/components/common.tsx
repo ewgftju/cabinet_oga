@@ -1,5 +1,6 @@
 import { RecommendationReview } from "../audit/RecommendationReview";
 import { RecommendationLine } from "./Recommendations";
+import {TrainingPicker} from "../audit/TrainingPicker";
 import {mayRespond,nextTask,current,requestTimeout,type AuditDoc} from "../audit/domain";
 import { correcting, StepStatus, TaskButton } from "../audit/NextStep";
 import { labelFor } from "../audit/Actions";
@@ -65,6 +66,7 @@ export function Banner() {
           {p.region && <span><Icon name="pin" size={13} />{p.region}</span>}
         </div>
       </div>
+      <TrainingPicker/>
       <Link className="identity-link" to="/profile" aria-label={t.openProfile} title={t.profile}>
         <Icon name="arrow" size={19} />
       </Link>

@@ -4,8 +4,9 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { DocLine, Empty, Status, Tag } from "../components/common";
 import { AuditExecution } from "../audit/Actions";
 import { Timeline, ThirdParties, Outgoing } from "../audit/Sections";
-import { current, nextTask, type AuditDoc } from "../audit/domain";
-import { executionDocuments, isComplaintCase, useCabinet } from "../context";
+import { current, nextTask, type AuditDoc, type AuditCase } from "../audit/domain";
+import {ProfExecution} from "../audit/ProfExecution";
+import { awaitingPoints, executionDocuments, isComplaintCase, useCabinet } from "../context";
 import { pendingCount, periodText } from "../format";
 import { Icon } from "../icons";
 import type { CabinetDocument, Inspection } from "../types";
@@ -35,7 +36,7 @@ export function CaseDetail() {
   const onlyTasks=params.get("filter")==="actions";
   const visible=onlyTasks?tasks:docs;
   const execution = executionDocuments(c);
-  const waiting=execution.flatMap(d=>d.points.filter(p=>['draft','returned'].includes(current(d as AuditDoc,p.id)?.stage??'draft'))).length;
+  const waiting=c.source==='prof'?awaitingPoints(c):execution.flatMap(d=>d.points.filter(p=>['draft','returned'].includes(current(d as AuditDoc,p.id)?.stage??'draft'))).length;
   const report=docs.some(d=>d.kind==='report');
   const tabs=[
     {id:'documents',label:t.caseDocuments,count:docs.length},
@@ -56,6 +57,7 @@ export function CaseDetail() {
         <Fact label={t.period} value={periodText(c, lang)} />
         <Fact label={t.issuer} value={c.issuer} />
         <Fact label={t.directionLabel} value={catalog.directions[c.source].name} />
+        {(c as AuditCase).check && <Fact label={lang==="kk"?"Тексеру түрі":"Вид проверки"} value={(c as AuditCase).check!} />}
         {c.category && <Fact label={t.subjectCategory} value={catalog.professions[c.category] || c.category} />}
       </dl>
       <nav className="case-tabs" role="tablist" aria-label={t.caseSections}>
@@ -63,7 +65,7 @@ export function CaseDetail() {
           {x.label}{x.count>0&&<span className="counter">{x.count}</span>}
         </button>)}
       </nav>
-      {tab==='execution'?<AuditExecution item={c}/>:tab==='parties'?<ThirdParties item={c}/>:
+      {tab==='execution'?(c.source==='prof'?<ProfExecution c={c}/>:<AuditExecution item={c}/>):tab==='parties'?<ThirdParties item={c}/>:
         tab==='outgoing'?<Outgoing item={c}/>:tab==='history'?<Timeline item={c}/>:(
         <section className="panel">
           <div className="panel-heading task-heading">
@@ -92,7 +94,7 @@ export function CaseDetail() {
 }
 
 /** Строка документа дела: у акта и предписания профконтроля — «Направить жалобу» и метки поданных жалоб. */
-function CaseDocument({ c, d }: { c: Inspection; d: CabinetDocument }) {
+export function CaseDocument({ c, d, showCase }: { c: Inspection; d: CabinetDocument; showCase?:boolean }) {
   const { complaints, t } = useCabinet();
   const k = t.complaint;
   const versions = new Set([d.id, ...(d.previous ?? []).map((p) => p.id)]);
@@ -102,7 +104,7 @@ function CaseDocument({ c, d }: { c: Inspection; d: CabinetDocument }) {
   const canComplain = !!d.complaint?.available || !!draft;
   return (
     <DocLine
-      item={{ c, d }}
+      item={{ c, d }} showCase={showCase}
       badges={filed.map(({ id, number, target }) => (
         <Link key={id} to={`/complaints/${id}`} className="tag status active doc-complaint-badge">
           <span aria-hidden="true" />
@@ -113,7 +115,7 @@ function CaseDocument({ c, d }: { c: Inspection; d: CabinetDocument }) {
       ))}
       metadataAction={canComplain && (
         <Link to={`/checks/${c.id}/complaint/${d.id}`} className="text-button reply-link">
-          <Icon name="file" size={14} />{k.action}
+          <Icon name="file" size={14} />{draft?k.continueEditing:k.action}
         </Link>
       )}
     />

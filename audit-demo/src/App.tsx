@@ -43,7 +43,12 @@ rememberLang(startLang);
 export function App() {
   const [lang, setLangState] = useState<Lang>(startLang);
   const rawText = dictionaries[lang];
-  const t = { ...rawText, filterReply:taskHeading(lang), review: {
+  const t = { ...rawText, filterReply:taskHeading(lang),
+    complaint:{...rawText.complaint,
+      submitNote:lang==='kk'?'Оқу үлгісі. Деректер браузерде сақталады.':'Учебная жалоба. Используйте вымышленные данные и тестовые файлы.',
+      signatureText:lang==='kk'?'ЭЦҚ-сыз оқу режимі.':'Учебная подпись без ЭЦП. Жалоба сохранится в этом браузере без отправки в рабочие системы.',
+      signed:lang==='kk'?'Оқу қолтаңбасы':'Учебная подпись'},
+    review: {
     ...rawText.review,
     signAndSend: lang==="ru" ? "Подписать и направить" : "Қол қою және жолдау",
     signNote: lang==="ru" ? "Учебное подписание без ЭЦП. Используйте вымышленные данные." : "ЭЦҚ-сыз оқу режимі.",
@@ -52,7 +57,9 @@ export function App() {
   }};
   const [state, setState] = useState<State>({ phase: "loading" });
   const [modal, setModal] = useState<Modal>(null);
-  const [filters, setFilters] = useState<Filters>(baseFilters);
+  const [filters, setFilters] = useState<Filters>(()=>{const source=new URLSearchParams(window.location.search).get('source')||'all';
+    return {...baseFilters(),source:['prof','vga','sva','objections'].includes(source)?source:'all'};
+  });
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | undefined>(undefined);
   const loadVersion = useRef(0);

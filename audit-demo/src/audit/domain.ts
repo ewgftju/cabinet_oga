@@ -1,4 +1,4 @@
-import type {CabinetDocument, DocumentAction, Inspection, Profile, Receipt, FeedItem} from '../types';
+import type {CabinetDocument, DocumentAction, Inspection, Profile, Receipt, FeedItem, Reply, Complaints} from '../types';
 
 export type Line = {id:string; text:string; refused?:boolean; files:File[]; note:string; date?:string; outcome?:string};
 export type Packet = {text:string; files:File[]; rows:Line[]; choice?:string; points?:string[]};
@@ -7,9 +7,9 @@ export type Answer = Packet & {id:string; stage:Stage; version:number; at:string
 export type Party = {id:string; name:string; bin:string; date:string; ids:string[]; files:File[];
   received?:{date:string;files:File[]}; reply?:{date:string;files:File[];text:string}};
 export type AuditDoc = CabinetDocument & {basis:string; detail:string; history:Record<string,Answer[]>; hidden?:boolean};
-export type AuditCase = Omit<Inspection,"documents"> & {documents:AuditDoc[]; cross:boolean; parties:Party[]; none?:string; issues:string[]};
+export type AuditCase = Omit<Inspection,"documents"> & {documents:AuditDoc[]; check?:string; cross:boolean; parties:Party[]; none?:string; issues:string[]};
 export type Event = {id:string; at:string; caseId:string; label:string; docId?:string; who:string};
-export type State = {revision?:number; files?:Record<string,File>; profile:Profile; cases:AuditCase[]; log:Event[]; feed:FeedItem[]};
+export type State = {revision?:number; complaints?:Complaints; files?:Record<string,File>; profile:Profile; cases:AuditCase[]; log:Event[]; feed:FeedItem[]};
 export const blank = ():Packet=>({text:'',files:[],rows:[]});
 export const current = (doc:AuditDoc,key='reply')=>doc.history[key]?.at(-1);
 export const now = ()=>new Date().toISOString();
@@ -26,7 +26,7 @@ const names:Record<string,string>={
 const issues=['Расхождение в учёте оборудования на сумму 240 000 тенге','Отсутствие подписанного акта сверки по договору № 14'];
 const evidence=['Оборотно-сальдовая ведомость по счёту 2410 за III квартал 2026 года','Договор № 14 и подписанный акт приёмки оборудования'];
 const measures=['Сверить данные инвентаризации и скорректировать учёт оборудования','Оформить акт сверки взаиморасчётов по договору № 14'];
-const rec:Profile = {id:'000000001001',idType:'bin',name:'ГУ «Управление городской инфраструктуры»',sector:'state',region:'г. Астана',category:null,actor:'Айжан Сәрсенова',directions:['vga','sva','objections']};
+export const rec:Profile = {id:'000000001001',idType:'bin',name:'ГУ «Управление городской инфраструктуры»',sector:'state',region:'г. Астана',category:null,actor:'Айжан Сәрсенова',directions:['vga','sva','objections']};
 export const lookup=(s:State,id:string)=>{
   const c=s.cases.find(a=>a.documents.some(d=>d.id===id && !d.hidden));
   const d=c?.documents.find(x=>x.id===id);
@@ -46,20 +46,20 @@ export function deliver(s:State,c:AuditCase,d:AuditDoc,at=now()){
   notify(s,c,d,'Поступил документ',at);
 }
 // Keep newly reset demos usable after the original training dates. Saved deliveries retain their deadlines.
-function trainingDeadline(index=0){
+export function trainingDeadline(index=0){
   const original=index?'2027-01-29':'2027-01-22';
   const relative=new Date(Date.now()+(index?21:14)*86400000).toISOString().slice(0,10);
   return original>relative?original:relative;
 }
-function inspection(source:'vga'|'sva',mode:'start'|'main'|'cross'|'history'):AuditCase{
+export function inspection(source:'vga'|'sva',mode:'start'|'main'|'cross'|'history',variant?:{number:number;title:string}):AuditCase{
   const v=source==='vga', cross=mode==='cross', start=mode==='start', old=mode==='history';
-  const num=({start:41,main:37,cross:28,history:19})[mode]+(v?1:0);
+  const num=variant?.number??({start:41,main:37,cross:28,history:19})[mode]+(v?1:0);
   const id=source+'-'+num, month=old?'10':cross?'11':'12', from=start?'23':v?'02':'01';
   const when=(day:number)=>'2026-'+month+'-'+String(day).padStart(2,'0')+'T05:00:00.000Z';
   const number=(v?'ВГА':'СВА')+'-2026-0'+num;
-  const title=start?(v?'Аудит закупок коммунальной техники':'Аудит расходов на содержание зданий'):
+  const title=variant?.title??(start?(v?'Аудит закупок коммунальной техники':'Аудит расходов на содержание зданий'):
     cross?'Встречная проверка по договору № 14':old?'Исполнение решений по итогам аудита закупок':
-    v?'Аудит соответствия при закупке оборудования':'Аудит финансовой отчётности за 2026 год';
+    v?'Аудит соответствия при закупке оборудования':'Аудит финансовой отчётности за 2026 год');
   const c:AuditCase={id,applicant:true,number,title,cross,category:null,source,issuer:v?'ДВГА по городу Астана':'Служба внутреннего аудита',
     start:'2026-'+month+'-'+from,end:when(start?31:27).slice(0,10),status:old?'closed':start||cross?'active':'execution',
     documents:[],parties:[],issues:cross?[]:issues};
@@ -142,15 +142,25 @@ export function upgradeAudits(s:State){
     }
   }
 }
+// A training delivery is accepted once for a single synthetic recipient, case and revision.
+export function receiveCase(s:State,recipient:string,c:AuditCase){
+  check(s.profile.id===recipient && s.profile.directions.includes(c.source) && c.category===s.profile.category,
+    'Направление или получатель не соответствует карточке объекта.');
+  if(s.cases.some(existing=>existing.id===c.id))return false;
+  check(new Set(c.documents.map(d=>d.sourceId+'@'+d.version)).size===c.documents.length,'Повтор версии.');
+  s.cases.push(c);
+  for(const d of c.documents)if(!d.hidden){
+    addLog(s,c,'Документ поступил в кабинет',d,c.issuer,d.sentAt);
+    if(d.receipt)addLog(s,c,'Подтверждено ознакомление',d,d.receipt.actor,d.receipt.at);
+    else if(!c.documents.some(a=>!a.hidden&&a.sourceId===d.sourceId&&a.version>d.version))notify(s,c,d,'Поступил документ',d.sentAt);
+  }
+  return true;
+}
+
 export function seed():State{
   const s:State={profile:rec,cases:[],log:[],feed:[]};
   for(const source of ['vga','sva'] as const)for(const mode of ['start','main','cross','history'] as const){
-    const c=inspection(source,mode);s.cases.push(c);
-    for(const d of c.documents)if(!d.hidden){
-      addLog(s,c,'Документ поступил в кабинет',d,c.issuer,d.sentAt);
-      if(d.receipt)addLog(s,c,'Подтверждено ознакомление',d,rec.actor,d.receipt.at);
-      else if(!c.documents.some(a=>a.sourceId===d.sourceId&&a.version>d.version))notify(s,c,d,'Поступил документ',d.sentAt);
-    }
+    receiveCase(s,rec.id,inspection(source,mode));
   }
   s.log.sort((a,b)=>b.at.localeCompare(a.at));s.feed.sort((a,b)=>b.created_at.localeCompare(a.created_at));return s;
 }
@@ -159,12 +169,23 @@ export function actionable(s:State,id:string){
   if(c.status==='closed'||c.documents.some(x=>!x.hidden&&x.sourceId===d.sourceId&&x.version>d.version))throw Error('Версия доступна только для просмотра.');
   return {c,d};
 }
+export function setAppealWindow(d:AuditDoc,day:string){
+  if(!d.complaint)return;
+  const date=new Date(day+'T00:00:00Z');
+  const end=new Date(Date.UTC(date.getUTCFullYear(),date.getUTCMonth()+7,0));
+  end.setUTCDate(Math.min(date.getUTCDate(),end.getUTCDate()));
+  d.complaint.knownOn=day;
+  d.complaint.deadline=end.toISOString().slice(0,10);
+  d.complaint.available=d.complaint.deadline>=today() && d.complaint.points.length>0;
+}
 export function acknowledge(s:State,id:string):Receipt{
   const {c,d}=actionable(s,id);
   check(c.source!=='objections'&&!directRequest(c,d),'Для этого документа отдельное ознакомление не требуется.');
   if(d.receipt)return d.receipt;
   d.receipt={at:now(),actor:s.profile.actor};
   addLog(s,c,'Подтверждено ознакомление',d);
+  if(c.source==='prof' && d.complaint) setAppealWindow(d,today(d.receipt.at));
+  if(c.source==='prof'&&d.kind==='notice')for(const item of c.documents)if(item.hidden)deliver(s,c,item);
   if(d.kind==='instruction')for(const x of c.documents)if(x.hidden&&['additional','request'].includes(x.kind))deliver(s,c,x);
   return d.receipt;
 }
@@ -227,6 +248,7 @@ export function basisFor(c:AuditCase,d:AuditDoc){
 }
 export function dispatch(s:State,id:string,key:string,task:'draft'|'sign'|'send'|'review'|'reopen',input:Packet,expected?:string){
   const {c,d}=actionable(s,id), a=current(d,key);
+  check(c.source==='vga'||c.source==='sva','Используйте форму запроса своего направления.');
   const expired=requestTimeout(c,d);
   check(!expired,expired);
   const direct=key==='respond'&&c.source==='sva'&&d.kind==='prescription';
@@ -343,6 +365,46 @@ export type NextTask =
   | 'answer' | 'requestDraft' | 'measures' | 'measuresDraft' | 'reviseMeasures' | 'sendMeasures'
   | 'points' | 'revisePoints' | 'svaDraft' | 'commission' | 'recommendation' | 'reviseRecommendation';
 
+/** Ответы по документу со всех его версий: пункты предписания сохраняют ответы при новой версии (продление срока). */
+export const allReplies = (d: CabinetDocument): Reply[] =>
+  [...(d.previous ?? []).flatMap((p) => p.replies), ...d.replies].sort((a, b) => a.at.localeCompare(b.at));
+
+export type PointState = "accepted" | "submitted" | "returned" | "awaiting";
+
+const isDay = (value: string | null | undefined): value is string => {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000-")) return false;
+  const date = new Date(value + "T00:00:00Z");
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+};
+
+export interface PointProgress {
+  state: PointState;
+  /** Пункт снят с контроля по одобренному запросу. */
+  removed: boolean;
+  /** Срок из последнего одобренного запроса на продление. */
+  approvedDeadline?: string;
+}
+
+/** Состояние пункта предписания. Принятый ответ закрывает пункт, кроме одобренного продления срока:
+ *  оно оставляет пункт на контроле с новым сроком. Иначе состояние задаёт последний ответ объекта. */
+export function pointProgress(replies: Reply[], pointId: string): PointProgress {
+  const own = replies.filter((r) => r.pointId === pointId);
+  // Принятый ответ прежнего вида (меры и дата исполнения) тоже закрывает пункт
+  const closing = own.find((r) => r.status === "accepted" && r.pointAction !== "extend_deadline");
+  const latest = own.reduce<Reply | null>((last, r) => (!last || r.at >= last.at ? r : last), null);
+  const applied = own
+    .filter((r) => r.status === "accepted" && r.pointAction === "extend_deadline" && isDay(r.requestedDeadline))
+    .reduce<Reply | null>((last, r) => (!last || (r.reviewedAt || r.at) >= (last.reviewedAt || last.at) ? r : last), null);
+  const state: PointState = closing ? "accepted"
+    : latest?.status === "returned" || latest?.status === "submitted" ? latest.status : "awaiting";
+  return { state, removed: closing?.pointAction === "remove_point", approvedDeadline: applied?.requestedDeadline ?? undefined };
+}
+
+export function profOpen(d:CabinetDocument){
+  const replies=allReplies(d);
+  return d.points.filter(p=>['awaiting','returned'].includes(pointProgress(replies,p.id).state));
+}
+
 export function openPoints(d:AuditDoc) {
   return d.points.filter(p=>{
     const a=current(d,p.id);
@@ -362,6 +424,12 @@ export function nextTask(c:Inspection, item:CabinetDocument):NextTask | undefine
     if(d.kind==='commission-request' && d.action.pending && !c.documents.some(x=>x.kind==='final-answer'))
       return 'commission';
     return;
+  }
+  if(c.source==='prof'){
+    if(!d.receipt || d.action.type!=='points')return;
+    const awaiting=profOpen(d);
+    if(awaiting.some(p=>pointProgress(allReplies(d),p.id).state==='returned'))return 'revisePoints';
+    return awaiting.length?'points':undefined;
   }
   if(c.source!=='vga'&&c.source!=='sva')return;
   const svaDraft=d.kind==='prescription'&&c.source==='sva'&&current(d,'respond')?.stage==='draft';

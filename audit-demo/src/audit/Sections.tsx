@@ -94,7 +94,7 @@ export function DemoSettings(){
   return <section className="panel"><div className="audit-section">
     <strong>Учебный кабинет ОГА</strong>
     <p>Дела, подписи и ответы сохраняются в этом браузере. Сведения не отправляются в рабочие системы. Используйте вымышленные данные и тестовые файлы.</p>
-    {confirm?<><p>Удалить учебные ответы и вложения и вернуть начальные документы?</p>
+    {confirm?<><p>Вернуть начальные документы и удалить учебные ответы и вложения только выбранного объекта?</p>
       <div className="actions"><button className="button outline" onClick={()=>ask(false)}>Отмена</button>
       <button className="button primary" onClick={reset}>Сбросить учебные данные</button></div></>:
     <button className="button outline" onClick={()=>ask(true)}>Начать показ заново</button>}

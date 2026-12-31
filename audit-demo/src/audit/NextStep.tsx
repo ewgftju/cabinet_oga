@@ -4,7 +4,7 @@ import { useCabinet } from '../context';
 import { Icon } from '../icons';
 import type { Lang } from '../i18n';
 import type { Located } from '../types';
-import { current, missingBasis, nextTask, openPoints, requestTimeout, type AuditDoc, type AuditCase, type NextTask } from './domain';
+import { current, missingBasis, nextTask, openPoints, profOpen, allReplies, pointProgress, requestTimeout, type AuditDoc, type AuditCase, type NextTask } from './domain';
 
 type Copy = Record<NextTask, [string,string]>;
 const ru:Copy = {
@@ -76,7 +76,7 @@ export function StepStatus({item}:{item:Located}){
   const {c}=item, d=item.d as AuditDoc;
   const task=nextTask(c,d);
   if(task){
-    const count=task==='points'?openPoints(d).length:task==='revisePoints'?
+    const count=c.source==='prof' ? profOpen(d).filter(p=>task!=='revisePoints'||pointProgress(allReplies(d),p.id).state==='returned').length : task==='points'?openPoints(d).length:task==='revisePoints'?
       openPoints(d).filter(p=>current(d,p.id)?.stage==='returned').length:0;
     return <span className={'step-label '+(correcting(task)?'revise':'needed')}>
       <TaskIcon task={task}/>{taskText(task,lang)[0]}{count>0?' · '+count:''}
@@ -101,9 +101,9 @@ export function StepStatus({item}:{item:Located}){
       stage==='partial'?text('Принято частично','Ішінара қабылданды'):
       stage==='registered'?text('Отказ зарегистрирован','Бас тарту тіркелді'):text('Ответ принят','Жауап қабылданды');
   }else if(d.kind==='prescription'&&d.receipt&&d.points.length){
-    const sent=d.points.some(p=>current(d,p.id)?.stage==='sent');
+    const sent=c.source==='prof'?d.points.some(p=>pointProgress(allReplies(d),p.id).state==='submitted'):d.points.some(p=>current(d,p.id)?.stage==='sent');
     tone=sent?'review':'done';
-    label=sent?text('На рассмотрении','Қаралуда'):text('Пункты исполнены','Тармақтар орындалды');
+    label=sent?text('На рассмотрении','Қаралуда'):c.source==='prof'?text('Снято с контроля','Бақылаудан алынды'):text('Пункты исполнены','Тармақтар орындалды');
   }else if(d.kind==='conclusion'&&d.receipt&&missingBasis(c as AuditCase)&&c.status!=='closed'){
     tone='review';label=text('Сначала ознакомьтесь с предписанием','Алдымен нұсқамамен танысыңыз');
   }else if(c.status==='closed'&&!d.receipt){

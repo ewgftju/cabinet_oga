@@ -1,5 +1,6 @@
+import {sources as TABS, sourceLabel, switchFor} from "../audit/TrainingPicker";
 import { taskHeading, TaskIcon, taskText } from "../audit/NextStep";
-import {current, nextTask, stateLabels, type AuditDoc} from "../audit/domain";
+import {current, nextTask, stateLabels, type AuditDoc,type AuditCase} from "../audit/domain";
 import { Fragment } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Banner, ComplaintStatusTag, Empty, Status, Tag, type ComplaintStage } from "../components/common";
@@ -20,8 +21,6 @@ function Stat(props: { icon: IconName; label: string; value: number; tone: strin
   );
 }
 
-/** Вкладки направлений одинаковы у всех объектов: пустая вкладка просто без проверок. */
-const TABS = ["all", "vga", "sva", "prof", "objections"] as const;
 const STAGES: ComplaintStage[] = ["draft", "filed", "reviewing", "finalReceived"];
 /** Статусы обращений, где объект — не заявитель: в фильтре — только если такие обращения есть. */
 const REQUEST_STAGES: ComplaintStage[] = ["awaitingReply", "replySent", "received"];
@@ -58,7 +57,7 @@ export function Registry() {
         (filters.source === "all" || filters.source === c.source) &&
         (filters.year === "all" || c.start.startsWith(filters.year)) &&
         (filters.status === "all" || (filters.status === "open" ? c.status !== "closed" : c.status === filters.status)) &&
-        (!q || (c.number + " " + c.title).toLocaleLowerCase("ru").includes(q)),
+        (!q || (c.number+" "+c.title+" "+((c as AuditCase).check??"")).toLocaleLowerCase("ru").includes(q)),
     )
     .sort(byStart);
 
@@ -100,7 +99,10 @@ export function Registry() {
   const set = (patch: Partial<typeof filters>) => setFilters({ ...filters, ...patch });
 
   function pickDirection(source: string) {
-    if (source === filters.source) return;
+    if (source === filters.source || switchFor(source,data.profile.sector,"/checks")) return;
+    const query = new URLSearchParams(location.search);
+    if(source==='all')query.delete('source');else query.set('source',source);
+    navigate({pathname:"/checks",search:query.toString()},{replace:true});
     // У жалоб свои годы и статусы: при переходе на вкладку и с неё эти фильтры сбрасываются
     set(source === "objections" || appeals ? { source, year: "all", status: "all" } : { source });
   }
@@ -184,8 +186,7 @@ export function Registry() {
           {TABS.map((key) => (
             <button key={key} type="button" aria-pressed={filters.source === key} className={filters.source === key ? "on" : ""}
               onClick={() => pickDirection(key)}>
-              {key === "all" ? t.allDirections : key === "vga" ? t.vgaShort : key === "prof" ? t.profShort
-                : key === "objections" ? catalog.directions.objections.name : catalog.directions.sva.short}
+              {sourceLabel(key,t,catalog)}
             </button>
           ))}
         </div>
@@ -300,7 +301,7 @@ function CaseTable({ cases }: { cases: Inspection[] }) {
                 <tr className="case-row" onClick={() => !window.getSelection()?.toString() && navigate("/checks/" + c.id)}>
                   <td>
                     <Link className="case-name" to={"/checks/" + c.id} onClick={(e) => e.stopPropagation()}>{c.title}</Link>
-                    <small className="case-sub"><span>{c.number}</span><span>{periodText(c, lang)}</span></small>
+                    <small className="case-sub"><span>{c.number}</span><span>{periodText(c, lang)}</span>{(c as AuditCase).check&&<span>{(c as AuditCase).check}</span>}</small>
                   </td>
                   <td data-label={t.colDirection}><Tag source={c.source} /></td>
                   <td data-label={t.colStatus}><Status value={c.status} /></td>

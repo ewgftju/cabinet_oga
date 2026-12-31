@@ -115,3 +115,25 @@
 .recommendation-case{margin:0;padding:0 20px 14px 68px;width:100%}
 .commission-task>.recommendation-case{background:#f2f7ff;box-shadow:inset 3px 0 #2867c4}
 @media(max-width:650px){.recommendation-case{padding-left:50px}}
+
+/* The selector is shown only on the private training build. */
+.training-picker {display:grid;gap:4px;max-width:100%;min-width:0;width:clamp(215px,25vw,340px);margin-left:auto;text-align:left}
+.training-picker span,.training-row small{font-size:12px;color:#526579;font-weight:500}
+.training-picker select{min-width:0;width:100%;font:inherit;font-size:14px;color:#152f46;background:white;border:1px solid #cad4dc;border-radius:7px;padding:8px 9px;text-overflow:ellipsis;cursor:pointer}
+.training-picker select:focus-visible{outline:2px solid #176b9d;outline-offset:2px}
+.inbox-panel .direction-tabs{padding-top:12px;padding-bottom:10px}
+.training-row{gap:16px;flex-wrap:wrap}
+.inbox-panel .inbox-filters{flex-wrap:wrap}
+@media(max-width:800px){
+  .identity:has(.training-picker){display:flex;flex-wrap:wrap}
+  .identity .identity-body{flex:1;min-width:150px}
+  .training-picker{order:5;width:100%;margin:0}
+  .inbox-panel .inbox-filters a{white-space:normal}
+}
+.identity .training-picker span{color:#deedf8}
+.identity .identity-link{margin-left:0}
+@media(max-width:720px){
+  .registry .direction-tabs,.inbox-panel .direction-tabs{flex-wrap:wrap;row-gap:0;overflow:visible}
+  .registry .direction-tabs button,.inbox-panel .direction-tabs button{padding:8px 0}
+  .inbox-panel .direction-tabs{padding-bottom:1px}
+}

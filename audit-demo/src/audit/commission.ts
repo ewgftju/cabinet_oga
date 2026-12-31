@@ -93,12 +93,12 @@ export function dueOn(start: string, count = 2) {
     d.setUTCDate(d.getUTCDate()+1);
   }
 }
-function saveFile(s: State, f: File): Attachment {
+export function saveFile(s: State, f: File): Attachment {
   const id = crypto.randomUUID();
   (s.files ??= {})[id] = f;
   return {id, filename:f.name, size:f.size};
 }
-function append(s: State,c: AuditCase,at: string,day: string,kind: string,title: string,body: string) {
+export function append(s: State,c: AuditCase,at: string,day: string,kind: string,title: string,body: string) {
   const request=kind==='commission-request', final=kind==='final-answer';
   const d: AuditDoc={
     id:c.id+'-'+kind,sourceId:kind,kind,title,number:c.number+'/'+(c.documents.length+1),
@@ -106,14 +106,14 @@ function append(s: State,c: AuditCase,at: string,day: string,kind: string,title:
     history:{},points:[],receipt:null,replies:[],
     action:final?null:{type:'reply',allowRefusal:false,options:[],pending:true,deadline:dueOn(day,request?5:2)},
   };
-  if(request)d.attachments=[saveFile(s,new File(['\uFEFFУчебный перечень к запросу № '+d.number+'\n1. Реквизиты акта приёмки.\n2. Дата и объём поставки.'], 'Перечень сведений.txt',{type:'text/plain;charset=utf-8'}))];
+  if(request&&!c.complaintId)d.attachments=[saveFile(s,new File(['\uFEFFУчебный перечень к запросу № '+d.number+'\n1. Реквизиты акта приёмки.\n2. Дата и объём поставки.'], 'Перечень сведений.txt',{type:'text/plain;charset=utf-8'}))];
   c.documents.push(d);
   s.feed.unshift({id:crypto.randomUUID(),title:'Поступил документ',message:c.number+' · '+title,sender:c.issuer,
     target_url:'/checks/'+c.id+'?document='+d.id,created_at:at,is_read:false,event_type:'document'});
   return d;
 }
 
-export function provision(s: State, at: string, day: string){
+export function attachRegisters(s:State){
   for(const c of s.cases){
     if(c.source!=='sva'&&c.source!=='vga')continue;
     for (const d of c.documents.filter(d=>d.kind==='report'&&!d.attachments?.length)){
@@ -121,6 +121,9 @@ export function provision(s: State, at: string, day: string){
       d.attachments=[saveFile(s,new File(['\uFEFF'+text],'Реестр нарушений.txt',{type:'text/plain;charset=utf-8'}))];
     }
   }
+}
+export function provision(s: State, at: string, day: string){
+  attachRegisters(s);
   for(const applicant of [true,false]){
     const id=applicant?'ak-51':'ak-52';
     if (s.cases.some(c=>c.id===id))continue;
@@ -177,10 +180,12 @@ export function answerCommission(s:State,id:string,input:CommissionAnswer,at:str
   d.replies.push(reply);
   if(c.applicant&&!execution){
     if(d.kind==='commission-request'){
-      append(s,c,at,day,'draft-decision','Проект решения','Предлагается учесть пояснения по дате поставки. При наличии замечаний направьте их в установленный срок.');
+      append(s,c,at,day,'draft-decision','Проект решения',c.complaintId?'Доводы заявителя рассмотрены. Предлагается уточнить вывод по обжалуемому пункту. При наличии замечаний направьте их в установленный срок.':'Предлагается учесть пояснения по дате поставки. При наличии замечаний направьте их в установленный срок.');
     }else{
-      append(s,c,at,day,'final-answer','Окончательный ответ','Замечания рассмотрены. Сведения о приёмке оборудования учтены при принятии решения.');
+      append(s,c,at,day,'final-answer','Окончательный ответ',c.complaintId?'Рассмотрение жалобы завершено. Доводы заявителя учтены частично. Результат направлен в профконтроль.':'Замечания рассмотрены. Сведения о приёмке оборудования учтены при принятии решения.');
       c.status='closed';c.end=day;
+      const filing=s.complaints?.submitted.find(x=>x.id===c.complaintId);
+      if(filing)filing.status='finalReceived';
     }
   }
   return {id:reply.id};

@@ -1,3 +1,5 @@
+import {allReplies,pointProgress} from "./audit/domain";
+export {allReplies,pointProgress,type PointProgress,type PointState} from "./audit/domain";
 import {directRequest,nextTask} from "./audit/domain";
 import { createContext, useContext } from "react";
 import type { Dict, Lang } from "./i18n";
@@ -79,43 +81,8 @@ export function latestVersions(data: Cabinet): Cabinet {
   };
 }
 
-/** Ответы по документу со всех его версий: пункты предписания сохраняют ответы при новой версии (продление срока). */
-export const allReplies = (d: CabinetDocument): Reply[] =>
-  [...(d.previous ?? []).flatMap((p) => p.replies), ...d.replies].sort((a, b) => a.at.localeCompare(b.at));
-
 /** Вкладка «Исполнение» нужна делу, в котором есть предписание с ответом по пунктам. */
 export const executionDocuments = (c: Inspection) => c.documents.filter((d) => d.action?.type === "points");
-
-export type PointState = "accepted" | "submitted" | "returned" | "awaiting";
-
-const isDay = (value: string | null | undefined): value is string => {
-  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith("0000-")) return false;
-  const date = new Date(value + "T00:00:00Z");
-  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
-};
-
-export interface PointProgress {
-  state: PointState;
-  /** Пункт снят с контроля по одобренному запросу. */
-  removed: boolean;
-  /** Срок из последнего одобренного запроса на продление. */
-  approvedDeadline?: string;
-}
-
-/** Состояние пункта предписания. Принятый ответ закрывает пункт, кроме одобренного продления срока:
- *  оно оставляет пункт на контроле с новым сроком. Иначе состояние задаёт последний ответ объекта. */
-export function pointProgress(replies: Reply[], pointId: string): PointProgress {
-  const own = replies.filter((r) => r.pointId === pointId);
-  // Принятый ответ прежнего вида (меры и дата исполнения) тоже закрывает пункт
-  const closing = own.find((r) => r.status === "accepted" && r.pointAction !== "extend_deadline");
-  const latest = own.reduce<Reply | null>((last, r) => (!last || r.at >= last.at ? r : last), null);
-  const applied = own
-    .filter((r) => r.status === "accepted" && r.pointAction === "extend_deadline" && isDay(r.requestedDeadline))
-    .reduce<Reply | null>((last, r) => (!last || (r.reviewedAt || r.at) >= (last.reviewedAt || last.at) ? r : last), null);
-  const state: PointState = closing ? "accepted"
-    : latest?.status === "returned" || latest?.status === "submitted" ? latest.status : "awaiting";
-  return { state, removed: closing?.pointAction === "remove_point", approvedDeadline: applied?.requestedDeadline ?? undefined };
-}
 
 /** Число пунктов дела, по которым от объекта ждут запроса или дополнения. */
 export const awaitingPoints = (c: Inspection) =>

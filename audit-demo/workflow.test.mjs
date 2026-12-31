@@ -261,3 +261,125 @@ test('Рекомендация ДАВГА не меняет дела аудит�
   assert.equal(second.executedOn,day);assert.equal(c.status,'closed');assert.equal(nextTask(c,second),undefined);
   assert.throws(()=>answerCommission(s,second.id,{...form,requestId:'repeat'},at,day));
 });
+
+import {initialState,profileKey,profiles,upgrade} from './src/audit/training.ts';
+import {receiveCase,pointProgress,allReplies,profOpen,setAppealWindow} from './src/audit/domain.ts';
+import {filing,sendPoint,reviewPoints} from './src/audit/professional.ts';
+const train=key=>upgrade(initialState(key),key);
+function latest(c,kind){
+  const [d,...previous]=c.documents.filter(x=>x.kind===kind&&!x.hidden).reverse();
+  return {...d,previous};
+}
+const request=(id,pointId,reason,requestedDeadline)=>{
+  const b=new FormData();
+  b.set('requestId',id);b.set('pointId',pointId);
+  b.set('pointAction',requestedDeadline?'extend_deadline':'remove_point');
+  if(requestedDeadline)b.set('requestedDeadline',requestedDeadline);
+  if(reason)b.set('text',reason);
+  return b;
+};
+test('Учебные объекты раздельны, повтор получения дела не создаёт копий',()=>{
+  const state=train('state'),ao=train('ao');
+  assert.equal(Object.keys(profiles).length,9);
+  assert.throws(()=>receiveCase(state,state.profile.id,ao.cases[0]));
+  assert.throws(()=>receiveCase(ao,state.profile.id,ao.cases[0]));
+  assert.throws(()=>lookup(state,ao.cases[0].documents[0].id));
+  const n=ao.feed.length;
+  assert.equal(receiveCase(ao,ao.profile.id,ao.cases[0]),false);
+  assert.equal(ao.feed.length,n);
+  assert.equal(profileKey(new URL('https://example.org/inbox?source=prof'),'state'),'ao');
+  assert.equal(profileKey(new URL('https://example.org/inbox?source=sva'),'ao'),'state');
+  assert.equal(profileKey(new URL('https://example.org/checks?object=__proto__'),null),'state');
+  assert.equal(profileKey(new URL('https://example.org/checks?object=oc'),null),'oc');
+});
+test('Данные прошлой версии сохраняются при добавлении проверок и повторном запуске',()=>{
+  const s=seed(),c=s.cases.find(x=>x.id==='vga-38'),r=latest(c,'report');
+  const ack=acknowledge(s,r.id);s.revision=3;
+  upgrade(s,'state');
+  assert.deepEqual(lookup(s,r.id).d.receipt,ack);
+  assert.equal(nextTask(c,lookup(s,r.id).d),'signReport');
+  const n=s.feed.length;upgrade(s,'state');assert.equal(s.feed.length,n);
+  for(const source of ['vga','sva']){
+    const cases=s.cases.filter(x=>x.source===source);
+    for(const kind of ['Основная','Совместная','Параллельная']){
+      for(const plan of ['плановая','внеплановая'])assert(cases.some(c=>c.check.startsWith(kind+' · '+plan+' ·')));
+    }
+    assert(cases.some(c=>c.cross));
+    assert(cases.some(c=>c.title.includes('финансовой отчётности')));
+    assert(cases.some(c=>c.title.includes('соответствия')));
+  }
+  assert.equal(train('quasi').cases.length,2);
+});
+test('ПК охватывает семь категорий, документы для ознакомления и исключения справочника',()=>{
+  const kinds=new Set();
+  for(const key of Object.keys(profiles).filter(k=>profiles[k].category)){
+    const s=train(key);
+    assert.equal(s.profile.idType,key==='oc'?'iin':'bin');
+    for(const c of s.cases){
+      assert.equal(c.category,s.profile.category);assert.equal(c.source,'prof');
+      for(const d of c.documents){kinds.add(d.kind);assert(d.detail);if(d.kind!=='prescription')assert.equal(nextTask(c,d),undefined)}
+    }
+  }
+  assert.deepEqual([...kinds].sort(),['notice','appointment-act','checklist','article-155','additional-act','result-act','prescription','refusal-protocol','objection-result'].sort());
+  const s=train('ao'),c=s.cases.find(c=>c.id==='prof-ao-start');
+  assert.equal(c.documents.filter(d=>!d.hidden).length,1);
+  acknowledge(s,c.documents[0].id);acknowledge(s,c.documents[0].id);
+  assert.equal(c.documents.filter(d=>!d.hidden).length,4);
+  assert(!s.cases.find(c=>c.status==='closed').documents.some(d=>d.kind==='prescription'));
+});
+test('ПК до регистрации второго пакета только ознакомление, затем один документ с двумя пунктами',()=>{
+  const s=train('ao'),c=s.cases[0],d=latest(c,'prescription');
+  assert.equal(d.previous[0].action,null);
+  assert.throws(()=>acknowledge(s,d.previous[0].id));
+  assert.equal(nextTask(c,d),undefined);
+  const b=request('a','point-1','Обоснование');
+  assert.throws(()=>sendPoint(s,d.id,b));
+  acknowledge(s,d.id);assert.equal(nextTask(c,latest(c,'prescription')),'points');
+  assert.throws(()=>sendPoint(s,d.id,request('a','point-1','  ')));
+  assert.deepEqual(sendPoint(s,d.id,b),sendPoint(s,d.id,b));
+  assert.throws(()=>sendPoint(s,d.id,request('b','point-1','Ещё')));
+  assert.equal(profOpen(latest(c,'prescription')).length,1);
+  assert.throws(()=>sendPoint(s,d.id,request('x','point-2',null,d.points[1].deadline)));
+  const extension=(Number(d.points[1].deadline.slice(0,4))+1)+'-02-18';
+  sendPoint(s,d.id,request('b','point-2',null,extension));
+  assert.equal(nextTask(c,latest(c,'prescription')),undefined);
+  reviewPoints(s,d.id);
+  const next=latest(c,'prescription');
+  assert.equal(next.version,d.version+1);assert.equal(next.points[1].deadline,extension);
+  assert.equal(pointProgress(allReplies(next),'point-1').removed,true);
+  assert.equal(profOpen(next).length,1);assert.equal(nextTask(c,next),'points');
+  assert.throws(()=>sendPoint(s,d.id,b));
+  sendPoint(s,next.id,request('c','point-2','Поступил акт'));
+  reviewPoints(s,next.id);
+  assert.equal(nextTask(c,latest(c,'prescription')),undefined);
+  assert.equal(profOpen(latest(c,'prescription')).length,0);
+});
+test('Возврат проверяющего восстанавливает действие по нужному пункту, повтор сохраняет историю',()=>{
+  const s=train('opi'),c=s.cases[0],d=latest(c,'prescription');
+  sendPoint(s,d.id,request('a','point-1','Основание'));reviewPoints(s,d.id);
+  assert.equal(nextTask(c,d),'revisePoints');assert(d.replies[0].reviewReason);
+  sendPoint(s,d.id,request('b','point-1','Дополнение'));reviewPoints(s,d.id);
+  assert.equal(d.replies.length,2);assert.equal(nextTask(c,d),'points');
+});
+test('Жалоба ПК по результатам контроля сохраняет доказательства, регистрацию и связь с АК',()=>{
+  const s=train('po'),c=s.cases[0],d=c.documents.find(x=>x.kind==='result-act');
+  const payload={id:'complaint-1',revision:0,postalAddress:'Учебный адрес',lang:'ru',leader:'Руководитель',leaderPosition:'Директор',
+    other:'',grounds:[{id:'g1',pointId:d.complaint.points[0].id,circumstances:'Проверить документы',keep:[]}]};
+  const uploads=new Map([['g1',[file]]]);
+  assert.throws(()=>filing(s,d.id,payload,uploads,true));
+  acknowledge(s,d.id);assert(d.complaint.available);assert.equal(nextTask(c,d),undefined);
+  const draft=filing(s,d.id,payload,uploads,false);
+  assert.throws(()=>filing(s,d.id,payload,uploads,true));
+  const kept=draft.grounds[0].files[0].id;payload.grounds[0].keep=[kept];payload.revision=draft.revision;
+  const record=filing(s,d.id,payload,new Map(),true);
+  assert.throws(()=>filing(s,d.id,payload,new Map(),true));
+  assert.equal(s.complaints.drafts.length,0);assert.equal(record.grounds[0].attachments[0].id,kept);
+  const review=s.cases.find(c=>c.id===record.reviewCaseId);
+  assert.equal(nextTask(review,review.documents[0]),'commission');
+  for(const kind of ['commission-request','draft-decision']){
+    const doc=review.documents.find(x=>x.kind===kind);
+    answerCommission(s,doc.id,{requestId:kind,text:'Доводы',leader:'ФИО',position:'Директор',files:[]},new Date().toISOString(),today());
+  }
+  assert.equal(record.status,'finalReceived');assert.equal(review.documents.at(-1).kind,'final-answer');
+  setAppealWindow(d,'2026-08-31');assert.equal(d.complaint.deadline,'2027-02-28');
+});

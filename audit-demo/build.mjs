@@ -14,6 +14,13 @@ await cp(path.join(here,'src'),path.join(work,'src'),{recursive:true});
 for(const f of ['LiberationSerif-Regular.ttf','LICENSE_LIBERATION']){
   await copyFile(path.join(root,'oga/backend/apps/cabinet/fonts',f),path.join(work,'public',f));
 }
+// Keep explicit .ts imports executable in Node's native test runner and in the Vite build.
+const appConfig=path.join(work,'tsconfig.app.json');
+const ts=JSON.parse(await readFile(appConfig,'utf8'));
+ts.compilerOptions.allowImportingTsExtensions=true;
+ts.compilerOptions.resolveJsonModule=true;
+await copyFile(path.join(root,'demo/article-155.ru.json'),path.join(work,'src/audit/article-155.ru.json'));
+await writeFile(appConfig,JSON.stringify(ts));
 // Only the blank public fields are included. No source document or author metadata is bundled.
 const template=path.join(root,'oga/backend/apps/cabinet/assets/execution');
 await writeFile(path.join(work,'public/execution.docx'),zipSync({

@@ -114,9 +114,9 @@ export function DocumentDialog({ id, onClose }: { id: string; onClose: () => voi
             <article className="audit-paper">
               <div>SAQ · {c.number} · Учебный документ</div>
               <h3>{c.issuer}</h3><h2>{d.title}</h2>
-              <div style={{textAlign:"center"}}>№ {d.number} от {stampText(d.sentAt,lang).slice(0,10)} · {t.version(d.version)}</div>
-              <p>Получатель — {data.profile.name}, БИН {data.profile.id}</p>
-              <p>{c.title}</p>
+              <div style={{textAlign:"center"}}>№ {d.number} от {stampText(d.issuedOn??d.sentAt,lang).slice(0,10)} · {t.version(d.version)}</div>
+              <p>Получатель — {data.profile.name}, {data.profile.idType==="iin"?"ИИН":"БИН"} {data.profile.id}</p>
+              <p>{c.title}</p>{(c as AuditCase).check&&<p>{(c as AuditCase).check}</p>}
               <p>{(d as AuditDoc).detail}</p>
               {d.points.map((p,i)=><p key={p.id}>{i+1}. {p.text}. Срок до {(d.kind==="request"?d.action?.deadline:p.deadline)?.split("-").reverse().join(".")}.</p>)}
               <p>{(d as AuditDoc).basis}</p>
@@ -150,6 +150,9 @@ export function DocumentDialog({ id, onClose }: { id: string; onClose: () => voi
               <span className="receipt waiting"><Icon name="clock" size={17} />{t.waitingAck}</span>
             ) : <span />}
             <div className="actions">
+              {d.complaint?.available && <Link className="button outline" onClick={onClose} to={`/checks/${c.id}/complaint/${d.id}`}>
+                {complaints?.drafts.some(x=>x.documentId===d.id)?t.complaint.continueEditing:t.complaint.action}
+              </Link>}
               {isRecommendation(d) ? <RecommendationAction item={found}/> : expired?<span className="pending-text">{expired}</span>:review ? (
                 <>
                   {review.canAct && (task==='commission'?<TaskButton item={found} task={task}/>:
